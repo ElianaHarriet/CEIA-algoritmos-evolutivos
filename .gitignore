@@ -1,0 +1,23 @@
+# Root dot-directories (local config, tooling, etc.)
+/.*/
+
+# Environment
+.env
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
+.venv/
+.uv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+*.log
