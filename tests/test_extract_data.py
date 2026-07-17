@@ -1,3 +1,4 @@
+import pytest
 import json
 import tempfile
 from pathlib import Path
@@ -40,3 +41,14 @@ def test_extract_circuit_profile_json_roundtrip():
         assert loaded.compounds["SOFT"].delta == profile.compounds["SOFT"].delta
     finally:
         Path(tmp_path).unlink()
+
+
+@pytest.mark.slow
+def test_multi_year_parameters_stable():
+    """Degradation parameters are stable when pooling multiple years."""
+    profile_2024 = extract_circuit_profile("Spain", years=[2024])
+    profile_multi = extract_circuit_profile("Spain", years=[2023, 2024])
+
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        diff = abs(profile_2024.compounds[c].degradation - profile_multi.compounds[c].degradation)
+        assert diff < 0.5, f"{c} degradation unstable: diff={diff:.4f}"
