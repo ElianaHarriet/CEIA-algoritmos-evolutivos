@@ -7,6 +7,7 @@ class CompoundParams:
     delta: float
     degradation: float
     max_laps: float
+    r_squared: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)

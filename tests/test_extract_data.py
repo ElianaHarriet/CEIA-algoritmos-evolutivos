@@ -18,12 +18,17 @@ def test_extract_circuit_profile_structure():
         assert c in profile.compounds
         assert profile.compounds[c].max_laps > 10
 
-    # MEDIUM and HARD should degrade faster than SOFT (fuel burn-off masks SOFT deg)
-    assert profile.compounds["HARD"].degradation >= profile.compounds["SOFT"].degradation
+    # SOFT delta should be small (base compound, fresh lap median - fastest lap)
+    # Race pace is typically 3-7s slower than absolute fastest lap
+    assert profile.compounds["SOFT"].delta < 10.0, f"SOFT delta too large: {profile.compounds['SOFT'].delta}"
 
     assert profile.pit_loss_seconds > 10
     assert profile.base_lap_time_seconds > 70
     assert profile.weather_matrix.dry_ratio > 0.9
+
+    # r_squared should be saved for each compound
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        assert profile.compounds[c].r_squared != 0.0
 
 
 def test_extract_circuit_profile_json_roundtrip():

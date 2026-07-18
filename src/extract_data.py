@@ -40,28 +40,40 @@ def extract_circuit_profile(
     laps = pd.concat(all_laps, ignore_index=True)
     weather = pd.concat(all_weather, ignore_index=True)
 
-    compounds = {}
+    fits = {}
     for compound in ["SOFT", "MEDIUM", "HARD"]:
-        fit = fit_compound_degradation(laps, compound)
-        compounds[compound] = CompoundParams(
-            delta=fit.delta, degradation=fit.degradation, max_laps=fit.max_laps,
+        fits[compound] = fit_compound_degradation(laps, compound)
+
+    fresh_soft = laps[(laps["Compound"] == "SOFT") & (laps["TyreLife"] <= 2)]
+    base_lap_time = (
+        float(fresh_soft["LapTime_seconds"].min())
+        if len(fresh_soft) > 0
+        else float(laps["LapTime_seconds"].min())
+    )
+
+    compounds = {}
+    for name, fit in fits.items():
+        fresh_laps = laps[(laps["Compound"] == name) & (laps["TyreLife"].between(1, 2))]
+        if len(fresh_laps) > 0:
+            compound_delta = float(fresh_laps["LapTime_seconds"].quantile(0.1)) - base_lap_time
+        else:
+            compound_delta = fit.delta - base_lap_time
+        compounds[name] = CompoundParams(
+            delta=compound_delta,
+            degradation=fit.degradation,
+            max_laps=fit.max_laps,
+            r_squared=fit.r_squared,
         )
 
     pit_loss = extract_pit_loss(laps)
     weather_matrix = build_weather_transition_matrix(weather)
     total_laps = int(laps["LapNumber"].max())
 
-    fresh_soft = laps[(laps["Compound"] == "SOFT") & (laps["TyreLife"] <= 2)]
-    if len(fresh_soft) > 0:
-        base_time = float(fresh_soft["LapTime_seconds"].min())
-    else:
-        base_time = float(laps["LapTime_seconds"].min())
-
     return CircuitProfile(
         circuit_name=circuit_name,
         total_laps=total_laps,
         pit_loss_seconds=pit_loss,
-        compounds={name: fit for name, fit in compounds.items()},
+        compounds=compounds,
         weather_matrix=weather_matrix,
-        base_lap_time_seconds=base_time,
+        base_lap_time_seconds=base_lap_time,
     )
