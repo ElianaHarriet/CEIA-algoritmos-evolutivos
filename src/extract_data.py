@@ -10,6 +10,8 @@ from src.weather_model import build_weather_transition_matrix
 
 FUEL_EFFECT = 0.03
 INITIAL_FUEL = 110.0
+MEDIUM_DELTA_MIN = 0.15
+HARD_DELTA_MIN = 0.20
 
 
 def _lap_time_to_seconds(lt) -> float:
@@ -54,15 +56,14 @@ def extract_circuit_profile(
 
     pooled = fit_degradation_pooled(laps_clean, fuel_effect=FUEL_EFFECT, initial_fuel=INITIAL_FUEL)
 
-    fresh_soft = laps_clean[(laps_clean["Compound"] == "SOFT") & (laps_clean["TyreLife"] <= 2)]
     base_lap_time = (
-        float(fresh_soft["LapTime_seconds"].min())
-        if len(fresh_soft) > 0
-        else float(laps_clean["LapTime_seconds"].min())
+        pooled.intercept_centered
+        + FUEL_EFFECT * INITIAL_FUEL
+        + pooled.track_evolution_per_lap
     )
 
-    med_delta = max(0.0, pooled.compounds["MEDIUM"].delta)
-    hard_delta = max(med_delta, pooled.compounds["HARD"].delta)
+    med_delta = max(MEDIUM_DELTA_MIN, pooled.compounds["MEDIUM"].delta)
+    hard_delta = max(HARD_DELTA_MIN, med_delta, pooled.compounds["HARD"].delta)
 
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
@@ -77,6 +78,7 @@ def extract_circuit_profile(
             degradation=pooled.compounds[name].degradation,
             max_laps=pooled.compounds[name].max_laps,
             r_squared=pooled.compounds[name].r_squared,
+            n_samples=pooled.compounds[name].n_samples,
         )
 
     pit_loss = extract_pit_loss(laps)
@@ -93,4 +95,5 @@ def extract_circuit_profile(
         fuel_effect_seconds_per_kg=FUEL_EFFECT,
         fuel_consumption_kg=INITIAL_FUEL,
         track_evolution_per_lap=pooled.track_evolution_per_lap,
+        safety_car_probability=0.05,
     )

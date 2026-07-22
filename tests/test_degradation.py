@@ -114,3 +114,6 @@ def test_fit_degradation_pooled_recovers_parameters():
     assert abs(result.compounds["MEDIUM"].degradation - true_deg["MEDIUM"]) < 0.02
     assert abs(result.compounds["HARD"].degradation - true_deg["HARD"]) < 0.02
     assert result.n_drivers == n_drivers
+    assert len(result.driver_offsets) == n_drivers - 1
+    assert isinstance(result.intercept_centered, float)
+    assert result.compounds["SOFT"].n_samples > 0

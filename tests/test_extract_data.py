@@ -40,6 +40,9 @@ def test_extract_circuit_profile_structure():
     assert profile.fuel_effect_seconds_per_kg > 0
     assert profile.fuel_consumption_kg > 0
     assert profile.track_evolution_per_lap <= 0  # track gets faster
+    assert profile.safety_car_probability > 0
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        assert profile.compounds[c].n_samples > 0
 
 
 @pytest.mark.slow
@@ -56,6 +59,8 @@ def test_extract_circuit_profile_json_roundtrip():
         assert loaded.circuit_name == profile.circuit_name
         assert loaded.total_laps == profile.total_laps
         assert loaded.compounds["SOFT"].delta == profile.compounds["SOFT"].delta
+        assert loaded.safety_car_probability == profile.safety_car_probability
+        assert loaded.compounds["SOFT"].n_samples == profile.compounds["SOFT"].n_samples
     finally:
         Path(tmp_path).unlink()
 

@@ -8,6 +8,7 @@ class CompoundParams:
     degradation: float
     max_laps: float
     r_squared: float = 0.0
+    n_samples: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -42,6 +43,7 @@ class CircuitProfile:
     fuel_effect_seconds_per_kg: float = 0.03
     fuel_consumption_kg: float = 110.0
     track_evolution_per_lap: float = 0.0
+    safety_car_probability: float = 0.05
 
     def to_dict(self) -> dict:
         return {
@@ -54,6 +56,7 @@ class CircuitProfile:
             "fuel_effect_seconds_per_kg": self.fuel_effect_seconds_per_kg,
             "fuel_consumption_kg": self.fuel_consumption_kg,
             "track_evolution_per_lap": self.track_evolution_per_lap,
+            "safety_car_probability": self.safety_car_probability,
         }
 
     @classmethod
@@ -68,6 +71,7 @@ class CircuitProfile:
             fuel_effect_seconds_per_kg=data.get("fuel_effect_seconds_per_kg", 0.03),
             fuel_consumption_kg=data.get("fuel_consumption_kg", 110.0),
             track_evolution_per_lap=data.get("track_evolution_per_lap", 0.0),
+            safety_car_probability=data.get("safety_car_probability", 0.05),
         )
 
     def save(self, path: str) -> None:

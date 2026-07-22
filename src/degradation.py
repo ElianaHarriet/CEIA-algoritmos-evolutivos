@@ -26,6 +26,8 @@ class PooledDegradationResult:
     fuel_consumption_kg: float
     n_samples: int
     n_drivers: int
+    driver_offsets: dict[str, float]
+    intercept_centered: float
 
 
 def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> CompoundFit:
@@ -104,6 +106,14 @@ def fit_degradation_pooled(
     med_deg = float(coeffs[5])
     hard_deg = float(coeffs[6])
 
+    coeffs_list = coeffs.tolist()
+    driver_dummy_start = 7
+    driver_offsets_list = coeffs_list[driver_dummy_start:]
+    driver_offsets = {d: float(coeffs_list[driver_dummy_start + i]) for i, d in enumerate(drivers[1:])}
+    driver_deviations = np.array([0.0] + driver_offsets_list)
+    mean_deviation = float(np.mean(driver_deviations))
+    intercept_centered = float(coeffs[0]) + mean_deviation
+
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
         sub = laps[laps["Compound"] == name]
@@ -133,4 +143,6 @@ def fit_degradation_pooled(
         fuel_consumption_kg=initial_fuel,
         n_samples=n,
         n_drivers=len(drivers),
+        driver_offsets=driver_offsets,
+        intercept_centered=intercept_centered,
     )
