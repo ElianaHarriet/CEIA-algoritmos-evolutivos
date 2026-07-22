@@ -44,7 +44,11 @@ def extract_circuit_profile(
     laps = pd.concat(all_laps, ignore_index=True)
     weather = pd.concat(all_weather, ignore_index=True)
 
-    laps_clean = laps[(laps["IsAccurate"] == True) & (laps["TrackStatus"] == "1")]
+    laps_clean = laps.copy()
+    for col in ["IsAccurate", "TrackStatus"]:
+        if col not in laps_clean.columns:
+            laps_clean[col] = True if col == "IsAccurate" else "1"
+    laps_clean = laps_clean[(laps_clean["IsAccurate"] == True) & (laps_clean["TrackStatus"] == "1")]
     if len(laps_clean) < 10:
         laps_clean = laps
 

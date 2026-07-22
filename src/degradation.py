@@ -107,7 +107,6 @@ def fit_degradation_pooled(
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
         sub = laps[laps["Compound"] == name]
-        max_laps = float(sub["TyreLife"].max())
         if name == "SOFT":
             delta = 0.0
             deg = soft_deg
@@ -121,7 +120,7 @@ def fit_degradation_pooled(
             compound=name,
             delta=delta,
             degradation=deg,
-            max_laps=max_laps,
+            max_laps=float(sub["TyreLife"].max()) if len(sub) > 0 else 0.0,
             r_squared=r_squared,
             n_samples=len(sub),
         )

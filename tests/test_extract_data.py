@@ -6,6 +6,7 @@ from src.circuit_profile import CircuitProfile
 from src.extract_data import extract_circuit_profile
 
 
+@pytest.mark.slow
 def test_extract_circuit_profile_structure():
     """Extract profile for Spain 2024 and validate structure."""
     profile = extract_circuit_profile(circuit_name="Spain", years=[2024])
@@ -41,6 +42,7 @@ def test_extract_circuit_profile_structure():
     assert profile.track_evolution_per_lap <= 0  # track gets faster
 
 
+@pytest.mark.slow
 def test_extract_circuit_profile_json_roundtrip():
     """Profile roundtrips through JSON file."""
     profile = extract_circuit_profile(circuit_name="Spain", years=[2024])
@@ -66,4 +68,4 @@ def test_multi_year_parameters_stable():
 
     for c in ["SOFT", "MEDIUM", "HARD"]:
         diff = abs(profile_2024.compounds[c].degradation - profile_multi.compounds[c].degradation)
-        assert diff < 0.5, f"{c} degradation unstable: diff={diff:.4f}"
+        assert diff < 0.05, f"{c} degradation unstable: diff={diff:.4f}"

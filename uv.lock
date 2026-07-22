@@ -41,6 +41,7 @@ dependencies = [
     { name = "fastf1" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pandas" },
     { name = "scipy" },
 ]
 
@@ -54,6 +55,7 @@ requires-dist = [
     { name = "fastf1", specifier = ">=3.8.3" },
     { name = "matplotlib", specifier = ">=3.11.0" },
     { name = "numpy", specifier = ">=2.5.1" },
+    { name = "pandas", specifier = ">=2.3.3" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "scipy", specifier = ">=1.18.0" },
 ]
