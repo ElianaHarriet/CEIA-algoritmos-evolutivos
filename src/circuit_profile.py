@@ -39,6 +39,9 @@ class CircuitProfile:
     compounds: Dict[str, CompoundParams]
     weather_matrix: WeatherMatrix
     base_lap_time_seconds: float
+    fuel_effect_seconds_per_kg: float = 0.03
+    fuel_consumption_kg: float = 110.0
+    track_evolution_per_lap: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -48,6 +51,9 @@ class CircuitProfile:
             "compounds": {k: v.to_dict() for k, v in self.compounds.items()},
             "weather_matrix": self.weather_matrix.to_dict(),
             "base_lap_time_seconds": self.base_lap_time_seconds,
+            "fuel_effect_seconds_per_kg": self.fuel_effect_seconds_per_kg,
+            "fuel_consumption_kg": self.fuel_consumption_kg,
+            "track_evolution_per_lap": self.track_evolution_per_lap,
         }
 
     @classmethod
@@ -59,6 +65,9 @@ class CircuitProfile:
             compounds={k: CompoundParams.from_dict(v) for k, v in data["compounds"].items()},
             weather_matrix=WeatherMatrix.from_dict(data["weather_matrix"]),
             base_lap_time_seconds=data["base_lap_time_seconds"],
+            fuel_effect_seconds_per_kg=data.get("fuel_effect_seconds_per_kg", 0.03),
+            fuel_consumption_kg=data.get("fuel_consumption_kg", 110.0),
+            track_evolution_per_lap=data.get("track_evolution_per_lap", 0.0),
         )
 
     def save(self, path: str) -> None:

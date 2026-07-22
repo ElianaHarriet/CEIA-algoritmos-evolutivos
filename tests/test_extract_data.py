@@ -26,9 +26,19 @@ def test_extract_circuit_profile_structure():
     assert profile.base_lap_time_seconds > 70
     assert profile.weather_matrix.dry_ratio > 0.9
 
-    # r_squared should be saved for each compound
+    # r_squared should be saved for each compound (from pooled model)
     for c in ["SOFT", "MEDIUM", "HARD"]:
         assert profile.compounds[c].r_squared != 0.0
+
+    # Degradation should be NON-NEGATIVE with the pooled model
+    # (fuel effect + track evolution separated from tire wear)
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        assert profile.compounds[c].degradation >= 0.0, f"{c} degradation is {profile.compounds[c].degradation}"
+
+    # New fields
+    assert profile.fuel_effect_seconds_per_kg > 0
+    assert profile.fuel_consumption_kg > 0
+    assert profile.track_evolution_per_lap <= 0  # track gets faster
 
 
 def test_extract_circuit_profile_json_roundtrip():
