@@ -3,7 +3,7 @@ import pandas as pd
 import fastf1
 
 from src.circuit_profile import CircuitProfile, CompoundParams
-from src.degradation import fit_compound_degradation, fit_degradation_pooled
+from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds
 from src.pit_loss import extract_pit_loss
 from src.weather_model import build_weather_transition_matrix
 
@@ -13,6 +13,26 @@ INITIAL_FUEL = 110.0
 MEDIUM_DELTA_MIN = 0.15
 HARD_DELTA_MIN = 0.20
 
+CIRCUIT_ALIASES = {
+    "Spa": "Belgium",
+    "Francorchamps": "Belgium",
+    "Interlagos": "Brazil",
+    "Imola": "Emilia Romagna",
+    "Nürburgring": "Eifel",
+    "Portimão": "Portugal",
+    "Algarve": "Portugal",
+    "Istanbul": "Turkey",
+    "Losail": "Qatar",
+}
+
+
+def resolve_circuit_name(name: str) -> str:
+    official = CIRCUIT_ALIASES.get(name, name)
+    if official != name:
+        import warnings
+        warnings.warn(f"Circuit alias '{name}' → '{official}'")
+    return official
+
 
 def _lap_time_to_seconds(lt) -> float:
     if hasattr(lt, "total_seconds"):
@@ -21,6 +41,7 @@ def _lap_time_to_seconds(lt) -> float:
 
 
 def _load_session(year: int, circuit: str):
+    circuit = resolve_circuit_name(circuit)
     session = fastf1.get_session(year, circuit, "R")
     session.load(telemetry=False, weather=True)
     laps = session.laps.copy()
@@ -54,7 +75,17 @@ def extract_circuit_profile(
     if len(laps_clean) < 10:
         laps_clean = laps
 
-    pooled = fit_degradation_pooled(laps_clean, fuel_effect=FUEL_EFFECT, initial_fuel=INITIAL_FUEL)
+    try:
+        pooled = fit_degradation_pooled(laps_clean, fuel_effect=FUEL_EFFECT, initial_fuel=INITIAL_FUEL)
+    except ValueError as e:
+        raise ValueError(
+            f"Cannot extract profile for {circuit_name} {years}: {e}"
+        ) from e
+
+    if pooled.warnings:
+        import warnings as wrn
+        for w in pooled.warnings:
+            wrn.warn(f"PooledDegradation: {w}")
 
     base_lap_time = (
         pooled.intercept_centered
@@ -65,6 +96,20 @@ def extract_circuit_profile(
     med_delta = max(MEDIUM_DELTA_MIN, pooled.compounds["MEDIUM"].delta)
     hard_delta = max(HARD_DELTA_MIN, med_delta, pooled.compounds["HARD"].delta)
 
+    MAX_MED_DELTA = 3.0
+    MAX_HARD_DELTA = 5.0
+    if pooled.compounds["SOFT"].n_samples < 5:
+        if med_delta > MAX_MED_DELTA or hard_delta > MAX_HARD_DELTA:
+            excess = max(
+                med_delta - MAX_MED_DELTA,
+                hard_delta - MAX_HARD_DELTA,
+                0.0,
+            )
+            base_lap_time += excess
+            med_delta = min(med_delta, MAX_MED_DELTA)
+            hard_delta = min(hard_delta, MAX_HARD_DELTA)
+            hard_delta = max(hard_delta, med_delta)
+
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
         if name == "SOFT":
@@ -73,9 +118,10 @@ def extract_circuit_profile(
             cd = med_delta
         else:
             cd = hard_delta
+        deg = max(pooled.compounds[name].degradation, 0.0)
         compounds[name] = CompoundParams(
             delta=cd,
-            degradation=pooled.compounds[name].degradation,
+            degradation=deg,
             max_laps=pooled.compounds[name].max_laps,
             r_squared=pooled.compounds[name].r_squared,
             n_samples=pooled.compounds[name].n_samples,
@@ -85,7 +131,20 @@ def extract_circuit_profile(
     weather_matrix = build_weather_transition_matrix(weather)
     total_laps = int(laps["LapNumber"].max())
 
-    return CircuitProfile(
+    wet_fits = fit_wet_compounds(laps)
+    wet_compounds = {}
+    for name in ["INTERMEDIATE", "WET"]:
+        wf = wet_fits[name]
+        wet_delta = wf.delta - base_lap_time if wf.n_samples >= 3 else wf.delta
+        wet_compounds[name] = CompoundParams(
+            delta=wet_delta,
+            degradation=max(wf.degradation, 0.0),
+            max_laps=wf.max_laps,
+            r_squared=wf.r_squared,
+            n_samples=wf.n_samples,
+        )
+
+    profile = CircuitProfile(
         circuit_name=circuit_name,
         total_laps=total_laps,
         pit_loss_seconds=pit_loss,
@@ -96,4 +155,13 @@ def extract_circuit_profile(
         fuel_consumption_kg=INITIAL_FUEL,
         track_evolution_per_lap=pooled.track_evolution_per_lap,
         safety_car_probability=0.05,
+        wet_compounds=wet_compounds,
     )
+
+    validation_errors = profile.validate()
+    if validation_errors:
+        import warnings as wrn
+        for err in validation_errors:
+            wrn.warn(f"Validation: {err}")
+
+    return profile

@@ -1,4 +1,4 @@
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Dict, List
 
 
@@ -44,6 +44,7 @@ class CircuitProfile:
     fuel_consumption_kg: float = 110.0
     track_evolution_per_lap: float = 0.0
     safety_car_probability: float = 0.05
+    wet_compounds: Dict[str, CompoundParams] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -57,6 +58,7 @@ class CircuitProfile:
             "fuel_consumption_kg": self.fuel_consumption_kg,
             "track_evolution_per_lap": self.track_evolution_per_lap,
             "safety_car_probability": self.safety_car_probability,
+            "wet_compounds": {k: v.to_dict() for k, v in self.wet_compounds.items()},
         }
 
     @classmethod
@@ -72,6 +74,7 @@ class CircuitProfile:
             fuel_consumption_kg=data.get("fuel_consumption_kg", 110.0),
             track_evolution_per_lap=data.get("track_evolution_per_lap", 0.0),
             safety_car_probability=data.get("safety_car_probability", 0.05),
+            wet_compounds={k: CompoundParams.from_dict(v) for k, v in data.get("wet_compounds", {}).items()},
         )
 
     def save(self, path: str) -> None:
@@ -84,3 +87,28 @@ class CircuitProfile:
         import json
         with open(path) as f:
             return cls.from_dict(json.load(f))
+
+    def validate(self) -> List[str]:
+        errors = []
+        if self.total_laps <= 0:
+            errors.append(f"total_laps={self.total_laps} must be > 0")
+        if self.pit_loss_seconds <= 0:
+            errors.append(f"pit_loss_seconds={self.pit_loss_seconds} must be > 0")
+        if self.pit_loss_seconds > 120.0:
+            errors.append(f"pit_loss_seconds={self.pit_loss_seconds} > 120.0, possible red flag")
+        if self.base_lap_time_seconds <= 0:
+            errors.append(f"base_lap_time_seconds={self.base_lap_time_seconds} must be > 0")
+        for name in ["SOFT", "MEDIUM", "HARD"]:
+            cp = self.compounds.get(name)
+            if cp is None:
+                errors.append(f"missing compound {name}")
+                continue
+            if cp.degradation < 0:
+                errors.append(f"{name}.degradation={cp.degradation} is negative")
+            if cp.n_samples > 0 and cp.max_laps <= 0:
+                errors.append(f"{name}.max_laps={cp.max_laps} but n_samples={cp.n_samples}")
+        wm = self.weather_matrix
+        for i, row in enumerate(wm.transition_probs):
+            if abs(sum(row) - 1.0) > 0.01:
+                errors.append(f"weather row {i} sums to {sum(row):.3f}, expected 1.0")
+        return errors
