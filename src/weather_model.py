@@ -3,8 +3,21 @@ import pandas as pd
 from src.circuit_profile import WeatherMatrix
 
 
-def _classify_rainfall(rainfall: bool) -> str:
-    return "wet" if rainfall else "dry"
+def _classify_weather(row):
+    rainfall = row.get("Rainfall", False)
+    track_status = row.get("TrackStatus", None)
+
+    if not rainfall:
+        return "dry"
+
+    if track_status is not None:
+        status_str = str(track_status).strip()
+        if status_str == "4":
+            return "wet"
+        else:
+            return "intermediate"
+
+    return "wet"
 
 
 def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix:
@@ -15,8 +28,13 @@ def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix
             dry_ratio=0.95,
         )
 
-    states = weather_data["Rainfall"].apply(_classify_rainfall)
-    unique_states = ["dry", "wet"]
+    has_track_status = "TrackStatus" in weather_data.columns
+    if has_track_status:
+        unique_states = ["dry", "intermediate", "wet"]
+    else:
+        unique_states = ["dry", "wet"]
+
+    states = weather_data.apply(_classify_weather, axis=1)
     n = len(unique_states)
     transition_counts = np.zeros((n, n), dtype=float)
 
