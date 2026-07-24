@@ -1,6 +1,7 @@
+import pytest
 import numpy as np
 import pandas as pd
-from src.degradation import fit_compound_degradation, fit_degradation_pooled, CompoundFit, PooledDegradationResult
+from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds, CompoundFit, PooledDegradationResult
 
 
 def test_fit_compound_degradation_linear():
@@ -117,3 +118,159 @@ def test_fit_degradation_pooled_recovers_parameters():
     assert len(result.driver_offsets) == n_drivers - 1
     assert isinstance(result.intercept_centered, float)
     assert result.compounds["SOFT"].n_samples > 0
+
+
+def test_fit_degradation_pooled_clamps_negative():
+    """Negative degradation is clamped to 0.0."""
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 20 + ["HAM"] * 20,
+        "Compound": ["SOFT"] * 20 + ["SOFT"] * 20,
+        "LapNumber": list(range(1, 21)) + list(range(1, 21)),
+        "TyreLife": list(range(1, 21)) + list(range(1, 21)),
+        "LapTime_seconds": [
+            80.0 - 0.1 * i + np.random.normal(0, 0.05) for i in range(1, 21)
+        ] + [
+            81.0 - 0.1 * i + np.random.normal(0, 0.05) for i in range(1, 21)
+        ],
+        "IsAccurate": [True] * 40,
+        "Deleted": [False] * 40,
+        "TrackStatus": ["1"] * 40,
+    })
+    result = fit_degradation_pooled(df)
+    for name in ["SOFT", "MEDIUM", "HARD"]:
+        assert result.compounds[name].degradation >= 0.0
+
+
+def test_fit_degradation_pooled_warns_low_samples():
+    """Warning issued when a compound has < 5 samples."""
+    np.random.seed(42)
+    n_laps = 66
+    fuel_per_lap = 110.0 / n_laps
+    rows = []
+    for d in ["VER", "HAM"]:
+        for lap in range(1, n_laps + 1):
+            if lap < 20:
+                comp = "SOFT"
+                tl = lap
+            elif lap < 30:
+                comp = "SOFT" if d == "VER" else "SOFT"
+                tl = lap - 19
+            elif lap < 60:
+                comp = "MEDIUM"
+                tl = lap - 29
+            else:
+                comp = "SOFT" if np.random.random() < 0.1 else "MEDIUM"
+                tl = lap - 59
+            fuel_load = max(0, 110.0 - fuel_per_lap * (lap - 1))
+            lt = 80.0 + 0.08 * tl + (-0.01) * lap + 0.03 * fuel_load + np.random.normal(0, 0.05)
+            rows.append({
+                "Driver": d, "Compound": comp,
+                "LapNumber": lap, "TyreLife": tl,
+                "LapTime_seconds": lt,
+                "IsAccurate": True, "Deleted": False, "TrackStatus": "1",
+            })
+    df = pd.DataFrame(rows)
+    # Force HARD to have < 5 samples by removing almost all
+    df = df[~((df["Compound"] == "HARD"))]
+    # Add 3 HARD samples
+    extra = pd.DataFrame({
+        "Driver": ["VER"] * 3, "Compound": ["HARD"] * 3,
+        "LapNumber": [30.0, 31.0, 32.0],
+        "TyreLife": [1.0, 2.0, 3.0],
+        "LapTime_seconds": [84.0, 84.2, 83.9],
+        "IsAccurate": [True] * 3, "Deleted": [False] * 3, "TrackStatus": ["1"] * 3,
+    })
+    df = pd.concat([df, extra], ignore_index=True)
+    result = fit_degradation_pooled(df)
+    assert result.compounds["HARD"].n_samples == 3
+    assert result.compounds["HARD"].degradation == 0.0
+    assert result.warnings is not None
+    assert any("HARD" in w for w in result.warnings)
+
+
+def test_fit_degradation_pooled_zero_samples_compound():
+    """Compound with 0 samples gets deg=0 and max_laps=0."""
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 50 + ["HAM"] * 50,
+        "Compound": (["SOFT"] * 30 + ["HARD"] * 70),
+        "LapNumber": list(range(1, 31)) + list(range(1, 71)),
+        "TyreLife": list(range(1, 31)) + list(range(1, 71)),
+        "LapTime_seconds": (
+            [82.0 + 0.1 * i for i in range(1, 31)]
+            + [85.0 + 0.05 * i for i in range(1, 71)]
+        ),
+        "IsAccurate": [True] * 100,
+        "Deleted": [False] * 100,
+        "TrackStatus": ["1"] * 100,
+    })
+    result = fit_degradation_pooled(df)
+    assert result.compounds["MEDIUM"].degradation == 0.0
+    assert result.compounds["MEDIUM"].max_laps == 0.0
+    assert result.compounds["MEDIUM"].n_samples == 0
+    assert result.warnings is not None
+    assert any("MEDIUM" in w for w in result.warnings)
+
+
+def test_fit_degradation_pooled_empty_raises():
+    """Fully wet session with no dry compounds raises ValueError."""
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 10,
+        "Compound": ["INTERMEDIATE"] * 10,
+        "LapNumber": list(range(1, 11)),
+        "TyreLife": list(range(1, 11)),
+        "LapTime_seconds": [90.0 + i * 0.1 for i in range(10)],
+        "IsAccurate": [True] * 10,
+        "Deleted": [False] * 10,
+        "TrackStatus": ["1"] * 10,
+    })
+    with pytest.raises(ValueError, match="No dry compound"):
+        fit_degradation_pooled(df)
+
+
+def test_fit_wet_compounds_returns_both():
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 20,
+        "Compound": (["INTERMEDIATE"] * 10 + ["WET"] * 10),
+        "LapNumber": list(range(1, 21)),
+        "TyreLife": list(range(1, 21)),
+        "LapTime_seconds": [90.0 + i * 0.1 for i in range(20)],
+        "IsAccurate": [True] * 20,
+        "Deleted": [False] * 20,
+        "TrackStatus": ["1"] * 20,
+    })
+    result = fit_wet_compounds(df)
+    assert "INTERMEDIATE" in result
+    assert "WET" in result
+
+
+def test_fit_wet_compounds_fallback_low_samples():
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 3,
+        "Compound": ["WET"] * 3,
+        "LapNumber": [1.0, 2.0, 3.0],
+        "TyreLife": [1.0, 2.0, 3.0],
+        "LapTime_seconds": [95.0, 96.0, 97.0],
+        "IsAccurate": [True] * 3,
+        "Deleted": [False] * 3,
+        "TrackStatus": ["1"] * 3,
+    })
+    result = fit_wet_compounds(df)
+    assert result["WET"].degradation == 0.0
+    assert result["WET"].n_samples == 3
+
+
+def test_fit_wet_compounds_zero_samples():
+    df = pd.DataFrame({
+        "Driver": ["VER"] * 5,
+        "Compound": ["SOFT"] * 5,
+        "LapNumber": list(range(1, 6)),
+        "TyreLife": list(range(1, 6)),
+        "LapTime_seconds": [80.0 + i * 0.1 for i in range(5)],
+        "IsAccurate": [True] * 5,
+        "Deleted": [False] * 5,
+        "TrackStatus": ["1"] * 5,
+    })
+    result = fit_wet_compounds(df)
+    assert result["INTERMEDIATE"].n_samples == 0
+    assert result["INTERMEDIATE"].max_laps == 0.0
+    assert result["WET"].n_samples == 0
