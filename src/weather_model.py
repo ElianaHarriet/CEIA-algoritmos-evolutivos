@@ -21,7 +21,7 @@ def _classify_weather(row):
 
 
 def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix:
-    if "Rainfall" not in weather_data.columns:
+    if len(weather_data) == 0 or "Rainfall" not in weather_data.columns:
         return WeatherMatrix(
             states=["dry", "wet"],
             transition_probs=[[0.99, 0.01], [0.1, 0.9]],

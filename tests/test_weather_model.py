@@ -65,6 +65,15 @@ def test_build_weather_3state_dry_ratio():
     assert abs(result.dry_ratio - 0.8) < 0.01
 
 
+def test_build_weather_empty_data_returns_defaults():
+    """Empty weather data returns default dry matrix with dry_ratio=0.95."""
+    weather = pd.DataFrame()
+    result = build_weather_transition_matrix(weather)
+    assert result.states == ["dry", "wet"]
+    assert result.transition_probs[0][0] == 0.99
+    assert result.dry_ratio == 0.95
+
+
 def test_build_weather_fallback_2state():
     weather = pd.DataFrame({
         "Rainfall": [False, False, True, True, False],

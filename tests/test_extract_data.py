@@ -38,7 +38,7 @@ def test_extract_circuit_profile_structure():
 
     # New fields
     assert profile.fuel_effect_seconds_per_kg > 0
-    assert profile.fuel_consumption_kg > 0
+    assert profile.total_fuel_kg > 0
     assert profile.track_evolution_per_lap <= 0  # track gets faster
     assert profile.safety_car_probability > 0
     for c in ["SOFT", "MEDIUM", "HARD"]:

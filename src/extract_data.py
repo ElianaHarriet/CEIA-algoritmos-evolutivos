@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import fastf1
 
-from src.circuit_profile import CircuitProfile, CompoundParams
+from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
 from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds
 from src.pit_loss import extract_pit_loss
 from src.weather_model import build_weather_transition_matrix
@@ -54,8 +54,10 @@ def _load_session(year: int, circuit: str):
 
 def extract_circuit_profile(
     circuit_name: str,
-    years: list,
+    years: int | list[int],
 ) -> CircuitProfile:
+    if isinstance(years, int):
+        years = [years]
     all_laps = []
     all_weather = []
 
@@ -65,7 +67,6 @@ def extract_circuit_profile(
         all_weather.append(weather)
 
     laps = pd.concat(all_laps, ignore_index=True)
-    weather = pd.concat(all_weather, ignore_index=True)
 
     laps_clean = laps.copy()
     for col in ["IsAccurate", "TrackStatus"]:
@@ -128,7 +129,28 @@ def extract_circuit_profile(
         )
 
     pit_loss = extract_pit_loss(laps)
-    weather_matrix = build_weather_transition_matrix(weather)
+
+    if len(all_weather) > 1:
+        matrices = [build_weather_transition_matrix(yw) for yw in all_weather]
+        ref_states = matrices[0].states
+        if all(m.states == ref_states for m in matrices):
+            n = len(ref_states)
+            total_laps_w = sum(len(yw) for yw in all_weather)
+            avg_probs = [[0.0] * n for _ in range(n)]
+            avg_dry = 0.0
+            for wm, yw in zip(matrices, all_weather):
+                w = len(yw) / total_laps_w
+                for i in range(n):
+                    for j in range(n):
+                        avg_probs[i][j] += wm.transition_probs[i][j] * w
+                avg_dry += wm.dry_ratio * w
+            weather_matrix = WeatherMatrix(states=ref_states, transition_probs=avg_probs, dry_ratio=avg_dry)
+        else:
+            weather = pd.concat(all_weather, ignore_index=True)
+            weather_matrix = build_weather_transition_matrix(weather)
+    else:
+        weather_matrix = build_weather_transition_matrix(all_weather[0])
+
     total_laps = int(laps["LapNumber"].max())
 
     wet_fits = fit_wet_compounds(laps)
@@ -152,7 +174,7 @@ def extract_circuit_profile(
         weather_matrix=weather_matrix,
         base_lap_time_seconds=base_lap_time,
         fuel_effect_seconds_per_kg=FUEL_EFFECT,
-        fuel_consumption_kg=INITIAL_FUEL,
+        total_fuel_kg=INITIAL_FUEL,
         track_evolution_per_lap=pooled.track_evolution_per_lap,
         safety_car_probability=0.05,
         wet_compounds=wet_compounds,

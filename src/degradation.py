@@ -23,7 +23,7 @@ class PooledDegradationResult:
     track_evolution_per_lap: float
     compounds: dict[str, CompoundFit]
     fuel_effect_seconds_per_kg: float
-    fuel_consumption_kg: float
+    total_fuel_kg: float
     n_samples: int
     n_drivers: int
     driver_offsets: dict[str, float]
@@ -158,7 +158,7 @@ def fit_degradation_pooled(
         track_evolution_per_lap=evolution,
         compounds=compounds,
         fuel_effect_seconds_per_kg=fuel_effect,
-        fuel_consumption_kg=initial_fuel,
+        total_fuel_kg=initial_fuel,
         n_samples=n,
         n_drivers=len(drivers),
         driver_offsets=driver_offsets,
@@ -172,7 +172,7 @@ def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
     for name in ["INTERMEDIATE", "WET"]:
         sub = laps[laps["Compound"] == name]
         n = len(sub)
-        if n < 3:
+        if n < 5:
             result[name] = CompoundFit(
                 compound=name,
                 delta=2.0 if name == "INTERMEDIATE" else 4.0,

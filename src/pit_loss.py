@@ -4,7 +4,7 @@ import pandas as pd
 MAX_PIT_PENALTY = 120.0
 
 
-def _is_red_flag_pit(pit_row, next_lap, driver_laps) -> bool:
+def _is_red_flag_pit(pit_row, next_lap) -> bool:
     out_lap = next_lap.iloc[0] if len(next_lap) > 0 else None
     if out_lap is None:
         return False
@@ -68,7 +68,7 @@ def extract_pit_loss(laps: pd.DataFrame) -> float:
                 losses.append(in_lap_penalty)
             continue
 
-        if _is_red_flag_pit(pit_row, next_lap, driver_laps):
+        if _is_red_flag_pit(pit_row, next_lap):
             continue
 
         out_lap_penalty = next_lap.iloc[0]["LapTime_seconds"] - baseline
