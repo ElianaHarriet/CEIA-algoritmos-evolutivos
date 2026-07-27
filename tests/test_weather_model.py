@@ -34,3 +34,52 @@ def test_build_weather_transition_matrix_transitions():
     assert result.transition_probs[1][0] > 0  # some wet->dry
     assert abs(sum(result.transition_probs[0]) - 1.0) < 1e-6
     assert abs(sum(result.transition_probs[1]) - 1.0) < 1e-6
+
+
+def test_build_weather_3state_from_trackstatus():
+    weather = pd.DataFrame({
+        "Rainfall": [False, False, True, True, True, False],
+        "TrackStatus": ["1", "1", "2", "4", "4", "1"],
+    })
+    result = build_weather_transition_matrix(weather)
+
+    assert result.states == ["dry", "intermediate", "wet"]
+    assert result.dry_ratio == 0.5
+
+    dry_i, int_i, wet_i = 0, 1, 2
+    assert result.transition_probs[dry_i][dry_i] == 0.5
+    assert result.transition_probs[dry_i][int_i] == 0.5
+    assert result.transition_probs[dry_i][wet_i] == 0.0
+    assert result.transition_probs[int_i][wet_i] == 1.0
+    assert result.transition_probs[wet_i][wet_i] == 0.5
+    assert result.transition_probs[wet_i][dry_i] == 0.5
+
+
+def test_build_weather_3state_dry_ratio():
+    weather = pd.DataFrame({
+        "Rainfall": [False] * 80 + [True] * 20,
+        "TrackStatus": ["1"] * 80 + ["4"] * 20,
+    })
+    result = build_weather_transition_matrix(weather)
+    assert result.states == ["dry", "intermediate", "wet"]
+    assert abs(result.dry_ratio - 0.8) < 0.01
+
+
+def test_build_weather_empty_data_returns_defaults():
+    """Empty weather data returns default dry matrix with dry_ratio=0.95."""
+    weather = pd.DataFrame()
+    result = build_weather_transition_matrix(weather)
+    assert result.states == ["dry", "wet"]
+    assert result.transition_probs[0][0] == 0.99
+    assert result.dry_ratio == 0.95
+
+
+def test_build_weather_fallback_2state():
+    weather = pd.DataFrame({
+        "Rainfall": [False, False, True, True, False],
+    })
+    result = build_weather_transition_matrix(weather)
+
+    assert result.states == ["dry", "wet"]
+    assert abs(sum(result.transition_probs[0]) - 1.0) < 1e-6
+    assert abs(sum(result.transition_probs[1]) - 1.0) < 1e-6

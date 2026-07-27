@@ -3,7 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from src.circuit_profile import CircuitProfile
-from src.extract_data import extract_circuit_profile
+from src.extract_data import extract_circuit_profile, resolve_circuit_name
 
 
 @pytest.mark.slow
@@ -38,7 +38,7 @@ def test_extract_circuit_profile_structure():
 
     # New fields
     assert profile.fuel_effect_seconds_per_kg > 0
-    assert profile.fuel_consumption_kg > 0
+    assert profile.total_fuel_kg > 0
     assert profile.track_evolution_per_lap <= 0  # track gets faster
     assert profile.safety_car_probability > 0
     for c in ["SOFT", "MEDIUM", "HARD"]:
@@ -74,3 +74,40 @@ def test_multi_year_parameters_stable():
     for c in ["SOFT", "MEDIUM", "HARD"]:
         diff = abs(profile_2024.compounds[c].degradation - profile_multi.compounds[c].degradation)
         assert diff < 0.05, f"{c} degradation unstable: diff={diff:.4f}"
+
+
+@pytest.mark.slow
+def test_multi_year_silverstone():
+    """Multi-year extraction works for another circuit (Silverstone)."""
+    profile = extract_circuit_profile("Silverstone", years=[2023, 2024])
+    assert profile.circuit_name == "Silverstone"
+    assert profile.total_laps > 40
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        assert c in profile.compounds
+        assert profile.compounds[c].degradation >= 0.0
+        assert profile.compounds[c].n_samples > 0
+    errors = profile.validate()
+    assert len(errors) == 0, errors
+
+
+@pytest.mark.slow
+def test_multi_year_sample_count_increases():
+    """Multi-year extraction should increase n_samples vs single year."""
+    profile_single = extract_circuit_profile("Spain", years=[2024])
+    profile_multi = extract_circuit_profile("Spain", years=[2023, 2024])
+    for c in ["SOFT", "MEDIUM", "HARD"]:
+        assert profile_multi.compounds[c].n_samples >= profile_single.compounds[c].n_samples, (
+            f"{c}: multi={profile_multi.compounds[c].n_samples} < single={profile_single.compounds[c].n_samples}"
+        )
+
+
+def test_resolve_circuit_name_identity():
+    """Known official name returns unchanged."""
+    assert resolve_circuit_name("Spain") == "Spain"
+
+
+def test_resolve_circuit_name_alias():
+    """Known alias returns official name."""
+    assert resolve_circuit_name("Spa") == "Belgium"
+    assert resolve_circuit_name("Interlagos") == "Brazil"
+    assert resolve_circuit_name("Francorchamps") == "Belgium"

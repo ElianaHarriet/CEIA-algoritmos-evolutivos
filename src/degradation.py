@@ -23,11 +23,12 @@ class PooledDegradationResult:
     track_evolution_per_lap: float
     compounds: dict[str, CompoundFit]
     fuel_effect_seconds_per_kg: float
-    fuel_consumption_kg: float
+    total_fuel_kg: float
     n_samples: int
     n_drivers: int
     driver_offsets: dict[str, float]
     intercept_centered: float
+    warnings: list[str] = None
 
 
 def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> CompoundFit:
@@ -65,6 +66,12 @@ def fit_degradation_pooled(
     initial_fuel: float = INITIAL_FUEL_DEFAULT,
 ) -> PooledDegradationResult:
     laps = laps[laps["Compound"].isin(["SOFT", "MEDIUM", "HARD"])].copy()
+
+    if len(laps) == 0:
+        raise ValueError(
+            "No dry compound data (SOFT/MEDIUM/HARD) found. "
+            "The session may have been fully wet (INTERMEDIATE/WET only)."
+        )
 
     total_laps = int(laps["LapNumber"].max())
     fuel_per_lap = initial_fuel / total_laps
@@ -114,6 +121,7 @@ def fit_degradation_pooled(
     mean_deviation = float(np.mean(driver_deviations))
     intercept_centered = float(coeffs[0]) + mean_deviation
 
+    warnings_list = []
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
         sub = laps[laps["Compound"] == name]
@@ -126,13 +134,23 @@ def fit_degradation_pooled(
         else:
             delta = hard_delta
             deg = hard_deg
+
+        n_compound = len(sub)
+        if n_compound < 5:
+            warnings_list.append(
+                f"{name}: only {n_compound} samples, setting degradation to 0"
+            )
+            deg = 0.0
+
+        deg = max(deg, 0.0)
+
         compounds[name] = CompoundFit(
             compound=name,
             delta=delta,
             degradation=deg,
-            max_laps=float(sub["TyreLife"].max()) if len(sub) > 0 else 0.0,
+            max_laps=float(sub["TyreLife"].max()) if n_compound > 0 else 0.0,
             r_squared=r_squared,
-            n_samples=len(sub),
+            n_samples=n_compound,
         )
 
     return PooledDegradationResult(
@@ -140,9 +158,47 @@ def fit_degradation_pooled(
         track_evolution_per_lap=evolution,
         compounds=compounds,
         fuel_effect_seconds_per_kg=fuel_effect,
-        fuel_consumption_kg=initial_fuel,
+        total_fuel_kg=initial_fuel,
         n_samples=n,
         n_drivers=len(drivers),
         driver_offsets=driver_offsets,
         intercept_centered=intercept_centered,
+        warnings=warnings_list,
     )
+
+
+def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
+    result = {}
+    for name in ["INTERMEDIATE", "WET"]:
+        sub = laps[laps["Compound"] == name]
+        n = len(sub)
+        if n < 5:
+            result[name] = CompoundFit(
+                compound=name,
+                delta=2.0 if name == "INTERMEDIATE" else 4.0,
+                degradation=0.0,
+                max_laps=float(sub["TyreLife"].max()) if n > 0 else 0.0,
+                r_squared=0.0,
+                n_samples=n,
+            )
+            continue
+        try:
+            fit = fit_compound_degradation(laps, name)
+            result[name] = CompoundFit(
+                compound=name,
+                delta=fit.delta,
+                degradation=fit.degradation,
+                max_laps=fit.max_laps,
+                r_squared=fit.r_squared,
+                n_samples=n,
+            )
+        except ValueError:
+            result[name] = CompoundFit(
+                compound=name,
+                delta=2.0 if name == "INTERMEDIATE" else 4.0,
+                degradation=0.0,
+                max_laps=float(sub["TyreLife"].max()) if n > 0 else 0.0,
+                r_squared=0.0,
+                n_samples=n,
+            )
+    return result
