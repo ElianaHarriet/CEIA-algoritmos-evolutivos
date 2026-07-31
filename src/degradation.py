@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
@@ -29,6 +29,9 @@ class PooledDegradationResult:
     driver_offsets: dict[str, float]
     intercept_centered: float
     warnings: list[str] = None
+    year_offsets: dict[int, float] = field(default_factory=dict)
+    n_years: int = 1
+    year_reference: int | None = None
 
 
 def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> CompoundFit:
@@ -93,6 +96,18 @@ def fit_degradation_pooled(
         is_med * tl,
         is_hard * tl,
     ]
+    year_list = []
+    year_reference = None
+    years_sorted = None
+    if "year" in laps.columns:
+        years_sorted = sorted(laps["year"].dropna().unique())
+        if len(years_sorted) >= 2:
+            year_reference = years_sorted[-1]
+            year_list = years_sorted[:-1]
+    for y in year_list:
+        cols.append((laps["year"] == y).values.astype(float))
+    base_cols = len(cols)
+
     drivers = sorted(laps["Driver"].unique())
     for d in drivers[1:]:
         cols.append((laps["Driver"] == d).values.astype(float))
@@ -112,9 +127,10 @@ def fit_degradation_pooled(
     soft_deg = float(coeffs[4])
     med_deg = float(coeffs[5])
     hard_deg = float(coeffs[6])
+    year_offsets = {y: float(coeffs[7 + i]) for i, y in enumerate(year_list)}
 
     coeffs_list = coeffs.tolist()
-    driver_dummy_start = 7
+    driver_dummy_start = base_cols
     driver_offsets_list = coeffs_list[driver_dummy_start:]
     driver_offsets = {d: float(coeffs_list[driver_dummy_start + i]) for i, d in enumerate(drivers[1:])}
     driver_deviations = np.array([0.0] + driver_offsets_list)
@@ -167,6 +183,9 @@ def fit_degradation_pooled(
         driver_offsets=driver_offsets,
         intercept_centered=intercept_centered,
         warnings=warnings_list,
+        year_offsets=year_offsets,
+        n_years=len(years_sorted) if years_sorted is not None else 1,
+        year_reference=year_reference,
     )
 
 

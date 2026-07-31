@@ -282,6 +282,81 @@ def test_fit_wet_compounds_fallback_low_samples():
     assert result["WET"].n_samples == 3
 
 
+def _gen_year_laps(base, offset_driver, schedule, deg, n_laps=66, seed=42):
+    """Clean race-like lap table for one year (fuel + deg + noise)."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    fuel_per_lap = 110.0 / n_laps
+    delta = {"SOFT": 0.0, "MEDIUM": 0.3, "HARD": 0.8}
+    for d, off in offset_driver.items():
+        for s, e, comp in schedule:
+            for lap in range(s, e + 1):
+                tl = lap - s + 1
+                fuel_load = max(0.0, 110.0 - fuel_per_lap * (lap - 1))
+                lt = (base + delta[comp] + off + deg[comp] * tl
+                      + 0.03 * fuel_load + rng.normal(0, 0.05))
+                rows.append({
+                    "Driver": d, "Compound": comp, "LapNumber": lap,
+                    "TyreLife": tl, "LapTime_seconds": lt,
+                    "IsAccurate": True, "Deleted": False, "TrackStatus": "1",
+                })
+    return pd.DataFrame(rows)
+
+
+def test_pooled_year_effects_fix_compound_ordering():
+    """A slow year dominated by SOFT would invert ordering; year effects recover it."""
+    deg = {"SOFT": 0.08, "MEDIUM": 0.05, "HARD": 0.03}
+    drivers = {"A": 0.2, "B": -0.2}
+    slow = _gen_year_laps(85.0, drivers,
+                          [(1, 30, "SOFT"), (31, 66, "MEDIUM")], deg, seed=1)
+    fast = _gen_year_laps(80.0, drivers,
+                          [(1, 33, "MEDIUM"), (34, 66, "HARD")], deg, seed=2)
+    slow["year"] = 2022
+    fast["year"] = 2023
+    df = pd.concat([slow, fast], ignore_index=True)
+
+    result = fit_degradation_pooled(df)
+    s, m, h = result.compounds["SOFT"], result.compounds["MEDIUM"], result.compounds["HARD"]
+    assert s.base_time < m.base_time < h.base_time
+    assert s.alpha > m.alpha > h.alpha
+    assert result.n_years == 2
+    assert result.year_reference == 2023
+    assert result.year_offsets[2022] > 1.0
+    assert abs(m.base_time - 80.3) < 0.4
+
+
+def test_pooled_single_year_ignores_year_column():
+    """One distinct year -> no year dummies, plain pooled fit unchanged."""
+    df = _gen_year_laps(80.0, {"A": 0.2, "B": -0.2},
+                        [(1, 24, "SOFT"), (25, 48, "MEDIUM"), (49, 66, "HARD")],
+                        {"SOFT": 0.08, "MEDIUM": 0.05, "HARD": 0.03}, seed=3)
+    df["year"] = 2024
+    result = fit_degradation_pooled(df)
+    assert result.n_years == 1
+    s, m, h = result.compounds["SOFT"], result.compounds["MEDIUM"], result.compounds["HARD"]
+    assert abs(s.base_time - 80.0) < 0.3
+    assert m.base_time < h.base_time
+
+
+def test_pooled_year_effects_recover_true_bases():
+    """With year dummies, compound bases recovered at the reference-year level."""
+    deg = {"SOFT": 0.06, "MEDIUM": 0.04, "HARD": 0.02}
+    drivers = {"A": 0.2, "B": -0.2}
+    y2022 = _gen_year_laps(84.0, drivers, [(1, 33, "SOFT"), (34, 66, "MEDIUM")], deg, seed=4)
+    y2023 = _gen_year_laps(81.0, drivers, [(1, 33, "MEDIUM"), (34, 66, "HARD")], deg, seed=5)
+    y2024 = _gen_year_laps(80.0, drivers, [(1, 33, "SOFT"), (34, 66, "HARD")], deg, seed=6)
+    for df_, y in [(y2022, 2022), (y2023, 2023), (y2024, 2024)]:
+        df_["year"] = y
+    df = pd.concat([y2022, y2023, y2024], ignore_index=True)
+
+    result = fit_degradation_pooled(df)
+    s, m, h = result.compounds["SOFT"], result.compounds["MEDIUM"], result.compounds["HARD"]
+    assert s.base_time < m.base_time < h.base_time
+    assert abs(s.base_time - 80.0) < 0.3
+    assert abs(m.base_time - 80.3) < 0.3
+    assert abs(h.base_time - 80.8) < 0.3
+
+
 def test_fit_wet_compounds_zero_samples():
     df = pd.DataFrame({
         "Driver": ["VER"] * 5,

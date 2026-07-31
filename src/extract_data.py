@@ -61,6 +61,8 @@ def extract_circuit_profile(
 
     for year in years:
         laps, weather = _load_session(year, circuit_name)
+        laps = laps.copy()
+        laps["year"] = year
         all_laps.append(laps)
         all_weather.append(weather)
 
