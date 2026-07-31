@@ -67,3 +67,51 @@ def test_run_ga_deterministic(synthetic_profile):
     a = run_ga(synthetic_profile, params, np.random.default_rng(99))
     b = run_ga(synthetic_profile, params, np.random.default_rng(99))
     assert a.best_fitness == b.best_fitness
+
+
+def test_random_strategy_uses_varied_compounds(synthetic_profile):
+    rng = np.random.default_rng(0)
+    sequences = set()
+    for _ in range(200):
+        s = random_strategy(synthetic_profile, rng, max_pits=3)
+        sequences.add(tuple(s.compounds))
+    assert len(sequences) > 3
+
+
+def test_random_strategy_small_race_does_not_crash():
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+    profile = CircuitProfile(
+        circuit_name="Tiny",
+        total_laps=3,
+        pit_loss_seconds=15.0,
+        compounds={
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.001, max_laps=2),
+            "MEDIUM": CompoundParams(base_time=80.2, alpha=0.001, max_laps=2),
+            "HARD": CompoundParams(base_time=80.4, alpha=0.001, max_laps=2),
+        },
+        weather_matrix=WeatherMatrix(states=["dry"], transition_probs=[[1.0]]),
+        base_lap_time_seconds=80.0,
+    )
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        s = random_strategy(profile, rng, max_pits=3)
+        assert is_valid(profile, s)
+
+
+def test_fallback_strategy_valid_on_small_race():
+    from src.strategy_utils import fallback_strategy
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+    profile = CircuitProfile(
+        circuit_name="Tiny",
+        total_laps=2,
+        pit_loss_seconds=15.0,
+        compounds={
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.001, max_laps=2),
+            "MEDIUM": CompoundParams(base_time=80.2, alpha=0.001, max_laps=2),
+            "HARD": CompoundParams(base_time=80.4, alpha=0.001, max_laps=2),
+        },
+        weather_matrix=WeatherMatrix(states=["dry"], transition_probs=[[1.0]]),
+        base_lap_time_seconds=80.0,
+    )
+    s = fallback_strategy(profile)
+    assert is_valid(profile, s)

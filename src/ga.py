@@ -6,7 +6,7 @@ import numpy as np
 
 from src.circuit_profile import CircuitProfile
 from src.race_model import PitStrategy
-from src.strategy_utils import dry_compounds, make_strategy, fix_pit_laps, is_valid, evaluate
+from src.strategy_utils import dry_compounds, make_strategy, fix_pit_laps, is_valid, evaluate, fallback_strategy
 
 
 @dataclass
@@ -22,24 +22,21 @@ class GAParams:
     n_jobs: int = 1
 
 
-def _fallback_strategy(profile: CircuitProfile) -> PitStrategy:
-    """A strategy guaranteed valid: 2 pits evenly split, one compound per stint."""
-    total = profile.total_laps
-    return make_strategy(profile, ["SOFT", "MEDIUM", "HARD"], [total // 3, 2 * total // 3])
-
-
 def random_strategy(profile: CircuitProfile, rng: np.random.Generator, max_pits: int) -> PitStrategy:
-    """Sample a random (likely valid) strategy with 1..max_pits pits."""
+    """Sample a random (likely valid) strategy with 1..max_pits pits and random compounds."""
     dry = dry_compounds(profile)
     total = profile.total_laps
+    if total < 2 or not dry:
+        return fallback_strategy(profile)
+    n_pits_max = min(max_pits, total - 1)
     for _ in range(500):
-        n_pits = int(rng.integers(1, max_pits + 1))
+        n_pits = int(rng.integers(1, n_pits_max + 1))
         laps = sorted(int(l) for l in rng.choice(np.arange(1, total), size=n_pits, replace=False))
-        compounds = [str(dry[i % len(dry)]) for i in range(n_pits + 1)]
+        compounds = [str(dry[int(rng.integers(0, len(dry)))]) for _ in range(n_pits + 1)]
         strat = make_strategy(profile, compounds, laps)
         if is_valid(profile, strat):
             return strat
-    return _fallback_strategy(profile)
+    return fallback_strategy(profile)
 
 
 def mutate(profile: CircuitProfile, strategy: PitStrategy, rng: np.random.Generator, max_pits: int) -> PitStrategy:

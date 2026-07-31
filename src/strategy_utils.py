@@ -35,6 +35,21 @@ def is_valid(profile: CircuitProfile, strategy: PitStrategy) -> bool:
     return not validate_strategy(profile, strategy)
 
 
+def fallback_strategy(profile: CircuitProfile, n_pits: int = 2) -> PitStrategy:
+    """Deterministic fallback guaranteed valid on F1 profiles: even split, cycling compounds."""
+    total = profile.total_laps
+    dry = dry_compounds(profile)
+    for k in range(n_pits, 0, -1):
+        laps = fix_pit_laps(profile, [round((i + 1) * total / (k + 1)) for i in range(k)])
+        compounds = [str(dry[i % len(dry)]) for i in range(len(laps) + 1)]
+        strat = make_strategy(profile, compounds, laps)
+        if is_valid(profile, strat):
+            return strat
+    laps = fix_pit_laps(profile, [total // 2])
+    compounds = [str(dry[i % len(dry)]) for i in range(len(laps) + 1)]
+    return make_strategy(profile, compounds, laps)
+
+
 def evaluate(
     profile: CircuitProfile,
     strategy: PitStrategy,
