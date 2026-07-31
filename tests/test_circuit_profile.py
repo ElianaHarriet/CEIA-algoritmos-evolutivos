@@ -164,3 +164,11 @@ def test_validate_rejects_non_positive_base_time():
     )
     errors = profile.validate()
     assert any("base_time" in e and "SOFT" in e for e in errors)
+
+
+def test_from_dict_does_not_mutate_input():
+    data = {"delta": 80.0, "degradation": 0.05, "max_laps": 30, "n_samples": 10}
+    cp = CompoundParams.from_dict(data)
+    assert cp.base_time == 80.0
+    assert cp.alpha == 0.05
+    assert "delta" in data and "degradation" in data

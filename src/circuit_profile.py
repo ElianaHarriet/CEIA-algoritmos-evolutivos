@@ -15,6 +15,7 @@ class CompoundParams:
 
     @classmethod
     def from_dict(cls, data: dict) -> "CompoundParams":
+        data = dict(data)
         if "delta" in data and "base_time" not in data:
             data["base_time"] = data.pop("delta")
         if "degradation" in data and "alpha" not in data:
