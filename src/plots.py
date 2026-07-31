@@ -1,0 +1,108 @@
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from src.circuit_profile import CircuitProfile
+from src.race_model import PitStrategy, simulate_race
+
+
+def _save(fig, path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_convergence(history, path, title="Convergencia"):
+    fig, ax = plt.subplots()
+    xs = [h["x"] for h in history]
+    ax.plot(xs, [h["best"] for h in history], label="best")
+    ax.plot(xs, [h["mean"] for h in history], label="mean", linestyle="--")
+    ax.set_xlabel("generación / iteración")
+    ax.set_ylabel("tiempo total de carrera (s)")
+    ax.set_title(title)
+    ax.legend()
+    ax.grid(True)
+    _save(fig, path)
+
+
+def plot_boxplots(results, path):
+    fig, ax = plt.subplots()
+    circuits = sorted({r["circuit"] for r in results})
+    positions, labels, data = [], [], []
+    for ci, circuit in enumerate(circuits):
+        for ai, algo in enumerate(["ga", "cem"]):
+            vals = [r["best_fitness"] for r in results
+                    if r["circuit"] == circuit and r["algo"] == algo]
+            data.append(vals)
+            positions.append(ci * 3 + ai)
+            labels.append(f"{circuit[:4]}\n{algo.upper()}")
+    ax.boxplot(data, positions=positions, widths=0.6)
+    ax.set_xticks(positions)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel("mejor fitness (s)")
+    ax.set_title("GA vs CEM — 30 corridas por circuito")
+    ax.grid(True, axis="y")
+    _save(fig, path)
+
+
+def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path):
+    total = profile.total_laps
+    colors = {"SOFT": "red", "MEDIUM": "yellow", "HARD": "white",
+              "INTERMEDIATE": "green", "WET": "blue"}
+    fig, ax = plt.subplots(figsize=(10, 2.5))
+    stint = 0
+    for lap in range(1, total + 1):
+        if stint < len(strategy.pit_laps) and lap == strategy.pit_laps[stint]:
+            ax.axvline(lap - 0.5, color="black", linewidth=0.8)
+            stint += 1
+        compound = strategy.compounds[stint] if stint < strategy.n_stints else strategy.compounds[-1]
+        ax.barh(0.5, 1, left=lap - 1, height=1, color=colors.get(compound, "gray"),
+                edgecolor="gray", linewidth=0.3)
+    ax.set_xlim(0, total)
+    ax.set_ylim(0, 1)
+    ax.set_yticks([])
+    ax.set_xlabel("vuelta")
+    ax.set_title(f"Estrategia óptima — {profile.circuit_name}")
+    _save(fig, path)
+
+
+def plot_lap_times(profile: CircuitProfile, strategy: PitStrategy, path):
+    result = simulate_race(profile, strategy, ["dry"] * profile.total_laps)
+    laps = [r.lap_number for r in result.laps]
+    times = [r.lap_time for r in result.laps]
+    fig, ax = plt.subplots()
+    ax.plot(laps, times)
+    for pit in strategy.pit_laps:
+        ax.axvline(pit, color="red", linestyle="--", alpha=0.6)
+    ax.set_xlabel("vuelta")
+    ax.set_ylabel("tiempo de vuelta (s)")
+    ax.set_title(f"Evolución de tiempos — {profile.circuit_name}")
+    ax.grid(True)
+    _save(fig, path)
+
+
+def plot_results(payload, profiles, out_dir):
+    results = payload["results"]
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    plot_boxplots(results, out / "boxplots_ga_vs_cem.png")
+    seen = set()
+    for r in results:
+        key = (r["circuit"], r["algo"])
+        if key in seen:
+            continue
+        seen.add(key)
+        plot_convergence(r["history"],
+                         out / f"convergence_{r['circuit'].lower()}_{r['algo']}.png",
+                         title=f"Convergencia {r['algo'].upper()} — {r['circuit']}")
+    for circuit, profile in profiles.items():
+        best = min((r for r in results if r["circuit"] == circuit and r["algo"] == "ga"),
+                   key=lambda r: r["best_fitness"], default=None)
+        if best is None:
+            continue
+        strategy = PitStrategy(compounds=best["compounds"], pit_laps=best["pit_laps"],
+                               initial_fuel_kg=profile.total_fuel_kg)
+        plot_optimal_strategy(profile, strategy, out / f"optimal_strategy_{circuit.lower()}.png")
+        plot_lap_times(profile, strategy, out / f"lap_times_{circuit.lower()}.png")

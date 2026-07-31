@@ -1,0 +1,28 @@
+from src.plots import plot_convergence, plot_boxplots, plot_optimal_strategy, plot_lap_times
+from src.strategy_utils import make_strategy
+
+
+def test_plot_convergence_writes_file(tmp_path):
+    history = [{"x": i, "best": 5400 - i, "mean": 5500 - i} for i in range(5)]
+    out = tmp_path / "conv.png"
+    plot_convergence(history, out)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_plot_boxplots_writes_file(tmp_path):
+    results = [
+        {"circuit": "Spain", "algo": "ga", "best_fitness": 5400.0},
+        {"circuit": "Spain", "algo": "cem", "best_fitness": 5450.0},
+    ]
+    out = tmp_path / "box.png"
+    plot_boxplots(results, out)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_plot_optimal_strategy_and_lap_times(tmp_path, synthetic_profile):
+    s = make_strategy(synthetic_profile, ["SOFT", "HARD"], [33])
+    out = tmp_path / "strat.png"
+    plot_optimal_strategy(synthetic_profile, s, out)
+    out2 = tmp_path / "laps.png"
+    plot_lap_times(synthetic_profile, s, out2)
+    assert out.exists() and out2.exists()
