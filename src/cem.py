@@ -6,7 +6,7 @@ import numpy as np
 
 from src.circuit_profile import CircuitProfile
 from src.race_model import PitStrategy
-from src.strategy_utils import dry_compounds, make_strategy, fix_pit_laps, evaluate
+from src.strategy_utils import dry_compounds, make_strategy, fix_pit_laps, evaluate, fallback_strategy
 
 
 @dataclass
@@ -121,11 +121,7 @@ def _update_distributions(
 
 
 def _fallback_strategy(profile: CircuitProfile, k: int) -> PitStrategy:
-    total = profile.total_laps
-    laps = fix_pit_laps(profile, _even_laps(total, k))
-    dry = dry_compounds(profile)
-    compounds = [str(dry[i % len(dry)]) for i in range(k + 1)]
-    return make_strategy(profile, compounds, laps)
+    return fallback_strategy(profile, n_pits=k)
 
 
 def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.random.Generator) -> CEMResult:

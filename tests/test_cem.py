@@ -71,3 +71,9 @@ def test_run_cem_deterministic(synthetic_profile):
     a = run_cem(synthetic_profile, params, np.random.default_rng(7))
     b = run_cem(synthetic_profile, params, np.random.default_rng(7))
     assert a.best_fitness == b.best_fitness
+
+
+def test_cem_fallback_strategy_valid(synthetic_profile):
+    from src.strategy_utils import fallback_strategy, is_valid
+    for k in [2, 3]:
+        assert is_valid(synthetic_profile, fallback_strategy(synthetic_profile, n_pits=k))
