@@ -47,7 +47,7 @@ def plot_boxplots(results, path):
     _save(fig, path)
 
 
-def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path):
+def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path, algo=None):
     total = profile.total_laps
     colors = {"SOFT": "red", "MEDIUM": "yellow", "HARD": "white",
               "INTERMEDIATE": "green", "WET": "blue"}
@@ -64,11 +64,14 @@ def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path):
     ax.set_ylim(0, 1)
     ax.set_yticks([])
     ax.set_xlabel("vuelta")
-    ax.set_title(f"Estrategia óptima — {profile.circuit_name}")
+    title = f"Estrategia óptima — {profile.circuit_name}"
+    if algo:
+        title += f" ({algo.upper()})"
+    ax.set_title(title)
     _save(fig, path)
 
 
-def plot_lap_times(profile: CircuitProfile, strategy: PitStrategy, path):
+def plot_lap_times(profile: CircuitProfile, strategy: PitStrategy, path, algo=None):
     result = simulate_race(profile, strategy, ["dry"] * profile.total_laps)
     laps = [r.lap_number for r in result.laps]
     times = [r.lap_time for r in result.laps]
@@ -78,7 +81,10 @@ def plot_lap_times(profile: CircuitProfile, strategy: PitStrategy, path):
         ax.axvline(pit, color="red", linestyle="--", alpha=0.6)
     ax.set_xlabel("vuelta")
     ax.set_ylabel("tiempo de vuelta (s)")
-    ax.set_title(f"Evolución de tiempos — {profile.circuit_name}")
+    title = f"Evolución de tiempos — {profile.circuit_name}"
+    if algo:
+        title += f" ({algo.upper()})"
+    ax.set_title(title)
     ax.grid(True)
     _save(fig, path)
 
@@ -98,11 +104,12 @@ def plot_results(payload, profiles, out_dir):
                          out / f"convergence_{r['circuit'].lower()}_{r['algo']}.png",
                          title=f"Convergencia {r['algo'].upper()} — {r['circuit']}")
     for circuit, profile in profiles.items():
-        best = min((r for r in results if r["circuit"] == circuit and r["algo"] == "ga"),
-                   key=lambda r: r["best_fitness"], default=None)
-        if best is None:
-            continue
-        strategy = PitStrategy(compounds=best["compounds"], pit_laps=best["pit_laps"],
-                               initial_fuel_kg=profile.total_fuel_kg)
-        plot_optimal_strategy(profile, strategy, out / f"optimal_strategy_{circuit.lower()}.png")
-        plot_lap_times(profile, strategy, out / f"lap_times_{circuit.lower()}.png")
+        for algo in ["ga", "cem"]:
+            best = min((r for r in results if r["circuit"] == circuit and r["algo"] == algo),
+                       key=lambda r: r["best_fitness"], default=None)
+            if best is None:
+                continue
+            strategy = PitStrategy(compounds=best["compounds"], pit_laps=best["pit_laps"],
+                                   initial_fuel_kg=profile.total_fuel_kg)
+            plot_optimal_strategy(profile, strategy, out / f"optimal_strategy_{circuit.lower()}_{algo}.png", algo=algo)
+            plot_lap_times(profile, strategy, out / f"lap_times_{circuit.lower()}_{algo}.png", algo=algo)
