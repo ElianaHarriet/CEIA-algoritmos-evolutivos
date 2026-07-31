@@ -10,8 +10,8 @@ INITIAL_FUEL_DEFAULT = 110.0
 @dataclass
 class CompoundFit:
     compound: str
-    delta: float
-    degradation: float
+    base_time: float
+    alpha: float
     max_laps: float
     r_squared: float
     n_samples: int
@@ -37,23 +37,23 @@ def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> Compound
         raise ValueError(f"Not enough data for compound {compound_name}: {len(sub)} laps")
 
     x = sub["TyreLife"].values.astype(float)
-    y = sub["LapTime_seconds"].values
+    y = np.log(sub["LapTime_seconds"].values)
 
     A = np.vstack([np.ones_like(x), x]).T
     coeffs, residuals, rank, s = np.linalg.lstsq(A, y, rcond=None)
 
-    base_and_delta = coeffs[0]
-    degradation = coeffs[1]
+    base_time = float(np.exp(coeffs[0]))
+    alpha = float(coeffs[1])
 
-    y_pred = A @ coeffs
-    ss_res = np.sum((y - y_pred) ** 2)
-    ss_tot = np.sum((y - np.mean(y)) ** 2)
+    y_pred = np.exp(A @ coeffs)
+    ss_res = np.sum((sub["LapTime_seconds"].values - y_pred) ** 2)
+    ss_tot = np.sum((sub["LapTime_seconds"].values - np.mean(sub["LapTime_seconds"].values)) ** 2)
     r_squared = 1 - ss_res / ss_tot
 
     return CompoundFit(
         compound=compound_name,
-        delta=base_and_delta,
-        degradation=degradation,
+        base_time=base_time,
+        alpha=alpha,
         max_laps=float(x.max()),
         r_squared=r_squared,
         n_samples=len(sub),
@@ -144,10 +144,13 @@ def fit_degradation_pooled(
 
         deg = max(deg, 0.0)
 
+        base_time_for_compound = intercept_centered + delta
+        alpha_for_compound = deg / base_time_for_compound if base_time_for_compound > 0 else 0.0
+
         compounds[name] = CompoundFit(
             compound=name,
-            delta=delta,
-            degradation=deg,
+            base_time=base_time_for_compound,
+            alpha=max(alpha_for_compound, 0.0),
             max_laps=float(sub["TyreLife"].max()) if n_compound > 0 else 0.0,
             r_squared=r_squared,
             n_samples=n_compound,
@@ -175,8 +178,8 @@ def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
         if n < 5:
             result[name] = CompoundFit(
                 compound=name,
-                delta=2.0 if name == "INTERMEDIATE" else 4.0,
-                degradation=0.0,
+                base_time=80.0,
+                alpha=0.0,
                 max_laps=float(sub["TyreLife"].max()) if n > 0 else 0.0,
                 r_squared=0.0,
                 n_samples=n,
@@ -186,8 +189,8 @@ def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
             fit = fit_compound_degradation(laps, name)
             result[name] = CompoundFit(
                 compound=name,
-                delta=fit.delta,
-                degradation=fit.degradation,
+                base_time=fit.base_time,
+                alpha=fit.alpha,
                 max_laps=fit.max_laps,
                 r_squared=fit.r_squared,
                 n_samples=n,
@@ -195,8 +198,8 @@ def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
         except ValueError:
             result[name] = CompoundFit(
                 compound=name,
-                delta=2.0 if name == "INTERMEDIATE" else 4.0,
-                degradation=0.0,
+                base_time=80.0,
+                alpha=0.0,
                 max_laps=float(sub["TyreLife"].max()) if n > 0 else 0.0,
                 r_squared=0.0,
                 n_samples=n,

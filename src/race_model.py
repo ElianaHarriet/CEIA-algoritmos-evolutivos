@@ -198,7 +198,6 @@ def simulate_race(
     fuel_per_lap = profile.total_fuel_kg / total_laps
     fuel_remaining = strategy.initial_fuel_kg
     pit_loss = profile.pit_loss_seconds
-    base_lap = profile.base_lap_time_seconds
     fuel_effect = profile.fuel_effect_seconds_per_kg
     track_evol = profile.track_evolution_per_lap
 
@@ -231,9 +230,7 @@ def simulate_race(
         fuel_before = fuel_remaining
 
         lap_time = (
-            base_lap
-            + cpd.delta
-            + cpd.degradation * tyre_life
+            cpd.base_time * math.exp(cpd.alpha * tyre_life)
             + track_evol * (lap_num - 1)
             + fuel_effect * (fuel_before - profile.total_fuel_kg)
         )

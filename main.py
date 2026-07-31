@@ -1,7 +1,7 @@
 from src.extract_data import extract_circuit_profile
 
 
-def main():
+def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(
         description="Extract F1 circuit profile from FastF1 data"
@@ -11,7 +11,7 @@ def main():
                         help="Years to include")
     parser.add_argument("--output", "-o", default="circuit_profile.json",
                         help="Output JSON path")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     print(f"Extracting profile for {args.circuit} ({args.years})...")
     profile = extract_circuit_profile(args.circuit, args.years)
@@ -20,7 +20,7 @@ def main():
     print(f"  Total laps: {profile.total_laps}")
     print(f"  Pit loss: {profile.pit_loss_seconds:.2f}s")
     for name, c in profile.compounds.items():
-        print(f"  {name}: delta={c.delta:.3f}, deg={c.degradation:.4f}/lap, max_laps={c.max_laps:.0f}")
+        print(f"  {name}: base={c.base_time:.3f}s, alpha={c.alpha:.4f}, max_laps={c.max_laps:.0f}")
 
 
 if __name__ == "__main__":

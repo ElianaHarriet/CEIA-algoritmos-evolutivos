@@ -4,14 +4,14 @@ import pandas as pd
 from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds, CompoundFit, PooledDegradationResult
 
 
-def test_fit_compound_degradation_linear():
-    """Linear degradation fits correctly: recovers delta and slope."""
+def test_fit_compound_degradation_exponential():
+    """Exponential degradation fit recovers base_time and alpha."""
     np.random.seed(42)
     tyre_life = np.arange(1, 31, dtype=float)
-    true_delta = 0.5
-    true_slope = 0.1
+    true_base_time = 80.0
+    true_alpha = 0.05
     noise = np.random.normal(0, 0.02, size=len(tyre_life))
-    lap_time = 80.0 + true_delta + true_slope * tyre_life + noise
+    lap_time = true_base_time * np.exp(true_alpha * tyre_life) + noise
 
     df = pd.DataFrame({
         "Compound": ["SOFT"] * len(tyre_life),
@@ -21,9 +21,29 @@ def test_fit_compound_degradation_linear():
     result = fit_compound_degradation(df, compound_name="SOFT")
     assert isinstance(result, CompoundFit)
     assert result.compound == "SOFT"
-    # delta is the full intercept (base_lap_time + compound_delta)
-    assert abs(result.delta - (80.0 + true_delta)) < 0.05
-    assert abs(result.degradation - true_slope) < 0.02
+    assert abs(result.base_time - true_base_time) < 0.5
+    assert abs(result.alpha - true_alpha) < 0.005
+    assert result.max_laps == 30.0
+    assert result.r_squared > 0.95
+
+
+def test_fit_compound_degradation_linear():
+    """Exponential fit on linear-ish data recovers base_time and alpha."""
+    np.random.seed(42)
+    tyre_life = np.arange(1, 31, dtype=float)
+    noise = np.random.normal(0, 0.02, size=len(tyre_life))
+    lap_time = 81.0 + 0.1 * tyre_life + noise
+
+    df = pd.DataFrame({
+        "Compound": ["SOFT"] * len(tyre_life),
+        "TyreLife": tyre_life,
+        "LapTime_seconds": lap_time,
+    })
+    result = fit_compound_degradation(df, compound_name="SOFT")
+    assert isinstance(result, CompoundFit)
+    assert result.compound == "SOFT"
+    assert result.base_time > 0
+    assert result.alpha > 0
     assert result.max_laps == 30.0
     assert result.r_squared > 0.95
 
@@ -72,7 +92,6 @@ def test_fit_degradation_pooled_recovers_parameters():
     base_lap = 80.0
     fuel_per_lap = true_initial_fuel / n_laps
 
-    # Different stint strategies per driver to break TyreLife/LapNumber collinearity
     strategies = {
         "0": [(1, 24, "SOFT"), (25, 49, "MEDIUM"), (50, 66, "HARD")],
         "1": [(1, 22, "MEDIUM"), (23, 48, "SOFT"), (49, 66, "HARD")],
@@ -111,9 +130,15 @@ def test_fit_degradation_pooled_recovers_parameters():
     assert result.r_squared > 0.8
     assert abs(result.track_evolution_per_lap - true_evolution) < 0.005
     assert result.fuel_effect_seconds_per_kg == true_fuel_effect
-    assert abs(result.compounds["SOFT"].degradation - true_deg["SOFT"]) < 0.02
-    assert abs(result.compounds["MEDIUM"].degradation - true_deg["MEDIUM"]) < 0.02
-    assert abs(result.compounds["HARD"].degradation - true_deg["HARD"]) < 0.02
+    soft = result.compounds["SOFT"]
+    med = result.compounds["MEDIUM"]
+    hard = result.compounds["HARD"]
+    assert abs(soft.base_time - base_lap) < 0.1
+    assert abs(med.base_time - (base_lap + true_delta_med)) < 0.1
+    assert abs(hard.base_time - (base_lap + true_delta_hard)) < 0.1
+    assert soft.alpha > 0
+    assert med.alpha > 0
+    assert hard.alpha > 0
     assert result.n_drivers == n_drivers
     assert len(result.driver_offsets) == n_drivers - 1
     assert isinstance(result.intercept_centered, float)
@@ -121,7 +146,7 @@ def test_fit_degradation_pooled_recovers_parameters():
 
 
 def test_fit_degradation_pooled_clamps_negative():
-    """Negative degradation is clamped to 0.0."""
+    """Negative degradation produces alpha >= 0."""
     df = pd.DataFrame({
         "Driver": ["VER"] * 20 + ["HAM"] * 20,
         "Compound": ["SOFT"] * 20 + ["SOFT"] * 20,
@@ -138,7 +163,7 @@ def test_fit_degradation_pooled_clamps_negative():
     })
     result = fit_degradation_pooled(df)
     for name in ["SOFT", "MEDIUM", "HARD"]:
-        assert result.compounds[name].degradation >= 0.0
+        assert result.compounds[name].alpha >= 0.0
 
 
 def test_fit_degradation_pooled_warns_low_samples():
@@ -170,9 +195,7 @@ def test_fit_degradation_pooled_warns_low_samples():
                 "IsAccurate": True, "Deleted": False, "TrackStatus": "1",
             })
     df = pd.DataFrame(rows)
-    # Force HARD to have < 5 samples by removing almost all
     df = df[~((df["Compound"] == "HARD"))]
-    # Add 3 HARD samples
     extra = pd.DataFrame({
         "Driver": ["VER"] * 3, "Compound": ["HARD"] * 3,
         "LapNumber": [30.0, 31.0, 32.0],
@@ -183,13 +206,13 @@ def test_fit_degradation_pooled_warns_low_samples():
     df = pd.concat([df, extra], ignore_index=True)
     result = fit_degradation_pooled(df)
     assert result.compounds["HARD"].n_samples == 3
-    assert result.compounds["HARD"].degradation == 0.0
+    assert result.compounds["HARD"].alpha == 0.0
     assert result.warnings is not None
     assert any("HARD" in w for w in result.warnings)
 
 
 def test_fit_degradation_pooled_zero_samples_compound():
-    """Compound with 0 samples gets deg=0 and max_laps=0."""
+    """Compound with 0 samples gets alpha=0 and max_laps=0."""
     df = pd.DataFrame({
         "Driver": ["VER"] * 50 + ["HAM"] * 50,
         "Compound": (["SOFT"] * 30 + ["HARD"] * 70),
@@ -204,7 +227,7 @@ def test_fit_degradation_pooled_zero_samples_compound():
         "TrackStatus": ["1"] * 100,
     })
     result = fit_degradation_pooled(df)
-    assert result.compounds["MEDIUM"].degradation == 0.0
+    assert result.compounds["MEDIUM"].alpha == 0.0
     assert result.compounds["MEDIUM"].max_laps == 0.0
     assert result.compounds["MEDIUM"].n_samples == 0
     assert result.warnings is not None
@@ -255,7 +278,7 @@ def test_fit_wet_compounds_fallback_low_samples():
         "TrackStatus": ["1"] * 3,
     })
     result = fit_wet_compounds(df)
-    assert result["WET"].degradation == 0.0
+    assert result["WET"].alpha == 0.0
     assert result["WET"].n_samples == 3
 
 

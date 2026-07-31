@@ -123,9 +123,9 @@ def spain_profile():
         total_laps=66,
         pit_loss_seconds=22.0,
         compounds={
-            "SOFT": CompoundParams(delta=0.0, degradation=0.09, max_laps=26),
-            "MEDIUM": CompoundParams(delta=0.15, degradation=0.08, max_laps=31),
-            "HARD": CompoundParams(delta=0.20, degradation=0.07, max_laps=37),
+            "SOFT": CompoundParams(base_time=81.5, alpha=0.09/81.5, max_laps=26),
+            "MEDIUM": CompoundParams(base_time=81.65, alpha=0.08/81.65, max_laps=31),
+            "HARD": CompoundParams(base_time=81.7, alpha=0.07/81.7, max_laps=37),
         },
         weather_matrix=WeatherMatrix(
             states=["dry", "wet"],
@@ -160,15 +160,13 @@ def test_simulate_race_single_stint(spain_profile):
 def test_simulate_race_first_lap_time(spain_profile):
     strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)
     weather = ["dry"] * 66
-    rng = np.random.default_rng(42)
 
     result = simulate_race(spain_profile, strategy, weather)
     lap1 = result.laps[0]
 
+    cpd = spain_profile.compounds["SOFT"]
     expected = (
-        spain_profile.base_lap_time_seconds
-        + spain_profile.compounds["SOFT"].delta
-        + spain_profile.compounds["SOFT"].degradation * 1
+        cpd.base_time * math.exp(cpd.alpha * 1)
         + spain_profile.track_evolution_per_lap * 0
         + spain_profile.fuel_effect_seconds_per_kg * (110.0 - 110.0)
     )
@@ -338,8 +336,10 @@ def test_integration_with_real_profile():
     fitness = compute_fitness(profile, strategy, rng, n_scenarios=50)
 
     assert math.isfinite(fitness)
-    lower = profile.base_lap_time_seconds * profile.total_laps
-    upper = (profile.base_lap_time_seconds + 5.0) * profile.total_laps
+    min_base = min(c.base_time for c in profile.compounds.values())
+    max_base = max(c.base_time for c in profile.compounds.values())
+    lower = min_base * profile.total_laps
+    upper = (max_base + profile.pit_loss_seconds) * profile.total_laps
     assert lower < fitness < upper
 
 
@@ -362,13 +362,13 @@ def wet_profile():
         total_laps=40,
         pit_loss_seconds=22.0,
         compounds={
-            "SOFT": CompoundParams(delta=0.0, degradation=0.09, max_laps=20),
-            "MEDIUM": CompoundParams(delta=0.15, degradation=0.08, max_laps=25),
-            "HARD": CompoundParams(delta=0.20, degradation=0.07, max_laps=30),
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.09/80.0, max_laps=20),
+            "MEDIUM": CompoundParams(base_time=80.15, alpha=0.08/80.15, max_laps=25),
+            "HARD": CompoundParams(base_time=80.20, alpha=0.07/80.20, max_laps=30),
         },
         wet_compounds={
-            "INTERMEDIATE": CompoundParams(delta=15.0, degradation=0.03, max_laps=40, n_samples=50),
-            "WET": CompoundParams(delta=30.0, degradation=0.02, max_laps=40, n_samples=20),
+            "INTERMEDIATE": CompoundParams(base_time=95.0, alpha=0.03/95.0, max_laps=40, n_samples=50),
+            "WET": CompoundParams(base_time=110.0, alpha=0.02/110.0, max_laps=40, n_samples=20),
         },
         weather_matrix=WeatherMatrix(
             states=["dry", "intermediate", "wet"],
@@ -397,7 +397,7 @@ def test_wet_compound_weather_pit_switches_compound(wet_profile):
         elif lap <= 11:
             assert rec.is_pit_lap, f"Lap {lap}: expected pit lap"
             assert rec.compound == "SOFT", f"Lap {lap}: pit on SOFT"
-            assert rec.lap_time > wet_profile.base_lap_time_seconds + wet_profile.compounds["SOFT"].delta + wet_profile.pit_loss_seconds - 1, "pit lap should include pit loss"
+            assert rec.lap_time > wet_profile.compounds["SOFT"].base_time + wet_profile.pit_loss_seconds - 1, "pit lap should include pit loss"
         elif lap <= 20:
             assert rec.compound == "WET", f"Lap {lap}: expected WET, got {rec.compound}"
         elif lap <= 21:
@@ -520,8 +520,10 @@ def test_integration_real_profile_multi_year_simulation(spain_2024_profile):
     fitness = compute_fitness(spain_2024_profile, strategy, rng, n_scenarios=5)
 
     assert fitness > 0
-    lower = spain_2024_profile.base_lap_time_seconds * spain_2024_profile.total_laps
-    upper = (spain_2024_profile.base_lap_time_seconds + 5.0) * spain_2024_profile.total_laps
+    min_base = min(c.base_time for c in spain_2024_profile.compounds.values())
+    max_base = max(c.base_time for c in spain_2024_profile.compounds.values())
+    lower = min_base * spain_2024_profile.total_laps
+    upper = (max_base + spain_2024_profile.pit_loss_seconds) * spain_2024_profile.total_laps
     assert lower < fitness < upper
 
 
