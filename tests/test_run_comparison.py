@@ -81,3 +81,59 @@ def test_summarize_skips_significance_for_small_samples():
     ]
     s = summarize(results)
     assert s["Spain"]["mannwhitneyu"]["p_value"] is None
+
+
+def test_main_e2e(tmp_path, monkeypatch, synthetic_profile):
+    import json
+    import sys
+    from src import run_comparison
+
+    monkeypatch.setattr(run_comparison, "load_profile", lambda path: synthetic_profile)
+
+    seen_params = []
+
+    def fake_run_once(circuit, profile, algo, seed, ga_params, cem_params):
+        seen_params.append((algo, dict(ga_params)))
+        if algo == "ga":
+            compounds, pit_laps, fitness = ["SOFT", "MEDIUM", "HARD"], [26, 57], 5200.0
+        else:
+            compounds, pit_laps, fitness = ["SOFT", "SOFT", "HARD"], [26, 52], 5150.0
+        return {
+            "circuit": circuit,
+            "algo": algo,
+            "seed": seed,
+            "best_fitness": fitness,
+            "n_stints": 3,
+            "n_pits": 2,
+            "compounds": compounds,
+            "pit_laps": pit_laps,
+            "n_evals": 500,
+            "n_simulations": 5000,
+            "history": [{"x": 0, "best": 5300.0, "mean": 5350.0}],
+        }
+
+    monkeypatch.setattr(run_comparison, "run_once", fake_run_once)
+
+    out = tmp_path / "out.json"
+    figs = tmp_path / "figs"
+    monkeypatch.setattr(sys, "argv", [
+        "prog", "--circuits", "Synthetic", "--runs", "3",
+        "--budget-fair", "--baselines", "--reeval-scenarios", "5",
+        "--output", str(out), "--plot-dir", str(figs),
+    ])
+
+    run_comparison.main()
+
+    assert out.exists()
+    payload = json.loads(out.read_text())
+    assert len(payload["results"]) == 6
+    assert payload["summary"]["Synthetic"]["ga"]["n"] == 3
+    assert payload["summary"]["Synthetic"]["mannwhitneyu"]["p_value"] is not None
+    assert payload["summary"]["Synthetic"]["mannwhitneyu"]["winner"] == "cem"
+    assert "baselines" in payload and "Synthetic" in payload["baselines"]
+    assert all("reeval_fitness" in r for r in payload["results"])
+    ga_params = next(p for a, p in seen_params if a == "ga")
+    assert ga_params["pop_size"] > run_comparison.GA_PARAMS["pop_size"]
+    assert (figs / "boxplots_ga_vs_cem.png").exists()
+    assert (figs / "optimal_strategy_synthetic_ga.png").exists()
+    assert (figs / "optimal_strategy_synthetic_cem.png").exists()

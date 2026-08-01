@@ -122,3 +122,25 @@ def test_run_ga_reports_eval_count(synthetic_profile):
     result = run_ga(synthetic_profile, params, np.random.default_rng(1))
     assert result.n_evals > 0
     assert result.n_evals <= params.pop_size * params.max_generations
+
+
+def test_ga_beats_naive_baseline(synthetic_profile):
+    from src.strategy_utils import evaluate, make_strategy
+    baseline = evaluate(
+        synthetic_profile,
+        make_strategy(synthetic_profile, ["SOFT", "MEDIUM", "HARD"], [22, 44]),
+        n_scenarios=5, rng=np.random.default_rng(42),
+    )
+    params = GAParams(pop_size=24, max_generations=8, n_scenarios=5, max_pits=3)
+    result = run_ga(synthetic_profile, params, np.random.default_rng(42))
+    assert math.isfinite(result.best_fitness)
+    assert result.best_fitness < baseline
+
+
+def test_ga_integration_real_profile():
+    from src.circuit_profile import CircuitProfile
+    profile = CircuitProfile.load("data/profiles/spain_profile.json")
+    params = GAParams(pop_size=12, max_generations=3, n_scenarios=5, max_pits=3)
+    result = run_ga(profile, params, np.random.default_rng(42))
+    assert math.isfinite(result.best_fitness)
+    assert is_valid(profile, result.best_strategy)

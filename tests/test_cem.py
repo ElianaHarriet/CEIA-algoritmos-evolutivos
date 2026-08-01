@@ -85,3 +85,25 @@ def test_run_cem_reports_eval_count(synthetic_profile):
     assert result.n_evals > 0
     budget = params.pop_size * params.max_iterations * params.max_pits
     assert budget <= result.n_evals <= budget + params.max_pits
+
+
+def test_cem_beats_naive_baseline(synthetic_profile):
+    from src.strategy_utils import evaluate, make_strategy
+    baseline = evaluate(
+        synthetic_profile,
+        make_strategy(synthetic_profile, ["SOFT", "MEDIUM", "HARD"], [22, 44]),
+        n_scenarios=5, rng=np.random.default_rng(42),
+    )
+    params = CEMParams(pop_size=40, max_iterations=6, n_scenarios=5, max_pits=3)
+    result = run_cem(synthetic_profile, params, np.random.default_rng(42))
+    assert math.isfinite(result.best_fitness)
+    assert result.best_fitness < baseline
+
+
+def test_cem_integration_real_profile():
+    from src.circuit_profile import CircuitProfile
+    profile = CircuitProfile.load("data/profiles/spain_profile.json")
+    params = CEMParams(pop_size=20, max_iterations=4, n_scenarios=5, max_pits=3)
+    result = run_cem(profile, params, np.random.default_rng(42))
+    assert math.isfinite(result.best_fitness)
+    assert is_valid(profile, result.best_strategy)
