@@ -1,0 +1,66 @@
+{
+  "circuit_name": "Monza",
+  "total_laps": 53,
+  "pit_loss_seconds": 23.671,
+  "compounds": {
+    "SOFT": {
+      "base_time": 81.95998758293572,
+      "alpha": 0.0003466731887314643,
+      "max_laps": 24.0,
+      "r_squared": 0.814089866456164,
+      "n_samples": 145
+    },
+    "MEDIUM": {
+      "base_time": 82.38035189484035,
+      "alpha": 0.0004880801690517633,
+      "max_laps": 34.0,
+      "r_squared": 0.814089866456164,
+      "n_samples": 981
+    },
+    "HARD": {
+      "base_time": 82.17392962975644,
+      "alpha": 0.00064169538193788,
+      "max_laps": 43.0,
+      "r_squared": 0.814089866456164,
+      "n_samples": 1388
+    }
+  },
+  "weather_matrix": {
+    "states": [
+      "dry",
+      "wet"
+    ],
+    "transition_probs": [
+      [
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ],
+    "dry_ratio": 1.0
+  },
+  "base_lap_time_seconds": 85.27309635918347,
+  "fuel_effect_seconds_per_kg": 0.03,
+  "total_fuel_kg": 110.0,
+  "track_evolution_per_lap": 0.013108776247742267,
+  "safety_car_probability": 0.05,
+  "wet_compounds": {
+    "INTERMEDIATE": {
+      "base_time": 80.0,
+      "alpha": 0.0,
+      "max_laps": 0.0,
+      "r_squared": 0.0,
+      "n_samples": 0
+    },
+    "WET": {
+      "base_time": 80.0,
+      "alpha": 0.0,
+      "max_laps": 0.0,
+      "r_squared": 0.0,
+      "n_samples": 0
+    }
+  }
+}

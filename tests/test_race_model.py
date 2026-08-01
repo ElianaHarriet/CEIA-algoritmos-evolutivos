@@ -329,7 +329,7 @@ def test_compute_fitness_more_scenarios_stable(spain_profile):
 
 
 def test_integration_with_real_profile():
-    profile = CircuitProfile.load(".tmp/spain_profile.json")
+    profile = CircuitProfile.load("data/profiles/spain_profile.json")
     strategy = PitStrategy(compounds=["SOFT", "MEDIUM", "HARD"], pit_laps=[25, 50], initial_fuel_kg=110.0)
 
     rng = np.random.default_rng(42)

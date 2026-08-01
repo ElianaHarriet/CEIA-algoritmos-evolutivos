@@ -142,7 +142,7 @@ def summarize(results, metric="best_fitness"):
 def main():
     parser = argparse.ArgumentParser(description="Run GA vs CEM comparison across circuits")
     parser.add_argument("--circuits", nargs="+", default=["Spain", "Monza"])
-    parser.add_argument("--profiles-dir", default=".tmp")
+    parser.add_argument("--profiles-dir", default="data/profiles")
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--quick", action="store_true", help="tiny params for smoke testing")
