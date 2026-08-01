@@ -34,6 +34,7 @@ class CEMResult:
     history: List[CEMIterRecord]
     n_iterations: int
     n_pits_used: int
+    n_evals: int = 0
 
 
 def _init_distributions(profile: CircuitProfile, k: int, rng: np.random.Generator):
@@ -129,10 +130,14 @@ def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.rando
     elite_size = max(1, int(params.pop_size * params.elite_ratio))
     best_strategy, best_fitness = None, math.inf
     history: List[CEMIterRecord] = []
+    n_evals = 0
 
     for it in range(params.max_iterations):
         pop = [sample_strategy(profile, compound_dist, pit_dist, rng) for _ in range(params.pop_size)]
-        fitnesses = [evaluate(profile, s, params.n_scenarios, rng, params.n_jobs) for s in pop]
+        fitnesses = []
+        for s in pop:
+            fitnesses.append(evaluate(profile, s, params.n_scenarios, rng, params.n_jobs))
+            n_evals += 1
         elite_idx = _select_elite_indices(fitnesses, elite_size)
         if not elite_idx:
             continue
@@ -146,14 +151,18 @@ def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.rando
     if best_strategy is None:
         best_strategy = _fallback_strategy(profile, k)
         best_fitness = evaluate(profile, best_strategy, params.n_scenarios, rng, params.n_jobs)
-    return CEMResult(best_strategy, best_fitness, history, len(history), k)
+        n_evals += 1
+    return CEMResult(best_strategy, best_fitness, history, len(history), k, n_evals)
 
 
 def run_cem(profile: CircuitProfile, params: CEMParams, rng: np.random.Generator) -> CEMResult:
     """Run CEM for each pit count 1..max_pits and return the best result."""
     best = None
+    total_evals = 0
     for k in range(1, params.max_pits + 1):
         result = _run_cem_k(profile, params, k, rng)
+        total_evals += result.n_evals
         if best is None or result.best_fitness < best.best_fitness:
             best = result
+    best.n_evals = total_evals
     return best

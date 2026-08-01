@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,8 @@ from src.circuit_profile import CircuitProfile
 from src.ga import GAParams, run_ga
 from src.cem import CEMParams, run_cem
 from src.plots import plot_results
+from src.race_model import PitStrategy
+from src.strategy_utils import evaluate
 
 
 GA_PARAMS = dict(pop_size=60, max_generations=30, mut_rate=0.2, cx_rate=0.8,
@@ -16,6 +19,9 @@ CEM_PARAMS = dict(pop_size=200, max_iterations=30, elite_ratio=0.1,
                   learning_rate=0.7, max_pits=3, n_scenarios=15, n_jobs=1)
 QUICK_GA = dict(pop_size=20, max_generations=5, n_scenarios=5)
 QUICK_CEM = dict(pop_size=40, max_iterations=5, n_scenarios=5)
+
+REEVAL_SEED = 20260731
+BASELINE_SEED = 777
 
 
 def load_profile(path: Path) -> CircuitProfile:
@@ -33,8 +39,10 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
     rng = np.random.default_rng(seed)
     if algo == "ga":
         result = run_ga(profile, GAParams(**ga_params), rng)
+        n_scenarios = ga_params.get("n_scenarios", 15)
     else:
         result = run_cem(profile, CEMParams(**cem_params), rng)
+        n_scenarios = cem_params.get("n_scenarios", 15)
     return {
         "circuit": circuit_name,
         "algo": algo,
@@ -44,6 +52,8 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
         "n_pits": result.best_strategy.n_pits,
         "compounds": result.best_strategy.compounds,
         "pit_laps": result.best_strategy.pit_laps,
+        "n_evals": result.n_evals,
+        "n_simulations": result.n_evals * n_scenarios,
         "history": [
             {"x": r.generation if hasattr(r, "generation") else r.iteration,
              "best": r.best_fitness, "mean": r.mean_fitness}
@@ -52,13 +62,60 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
     }
 
 
-def summarize(results):
+def match_ga_budget(ga_params: dict, cem_params: dict) -> dict:
+    """Scale GA pop/gens so its eval budget matches CEM's total budget."""
+    target = cem_params["pop_size"] * cem_params["max_iterations"] * cem_params["max_pits"]
+    current = ga_params["pop_size"] * ga_params["max_generations"]
+    if target <= current:
+        return dict(ga_params)
+    ratio = (target / current) ** 0.5
+    pop = max(10, int(round(ga_params["pop_size"] * ratio)))
+    gens = max(5, int(round(ga_params["max_generations"] * ratio)))
+    return {**ga_params, "pop_size": pop, "max_generations": gens}
+
+
+def reevaluate(result: dict, profile: CircuitProfile, n_scenarios: int) -> dict:
+    """Re-evaluate the best strategy with a fixed high-scenario budget (low noise, comparable)."""
+    strategy = PitStrategy(compounds=result["compounds"], pit_laps=result["pit_laps"],
+                           initial_fuel_kg=profile.total_fuel_kg)
+    rng = np.random.default_rng(REEVAL_SEED)
+    result["reeval_fitness"] = evaluate(profile, strategy, n_scenarios, rng)
+    return result
+
+
+def _baselines_for(profile: CircuitProfile) -> dict[str, PitStrategy]:
+    total = profile.total_laps
+    third, two_third = total // 3, 2 * total // 3
+    half = total // 2
+    quarter = total // 4
+    return {
+        "even_2stop_SMH": PitStrategy(["SOFT", "MEDIUM", "HARD"], [third, two_third], profile.total_fuel_kg),
+        "even_2stop_HHM": PitStrategy(["HARD", "HARD", "MEDIUM"], [third, two_third], profile.total_fuel_kg),
+        "even_2stop_HM": PitStrategy(["HARD", "MEDIUM"], [half], profile.total_fuel_kg),
+        "even_3stop_SMHS": PitStrategy(["SOFT", "MEDIUM", "HARD", "SOFT"], [quarter, half, 3 * quarter], profile.total_fuel_kg),
+    }
+
+
+def compute_baselines(profile: CircuitProfile, n_scenarios: int) -> dict[str, float]:
+    """Fitness of naive even-split strategies (reference for optimizer added value)."""
+    rng = np.random.default_rng(BASELINE_SEED)
+    out = {}
+    for label, strategy in _baselines_for(profile).items():
+        out[label] = evaluate(profile, strategy, n_scenarios, rng)
+    return out
+
+
+def summarize(results, metric="best_fitness"):
     out = {}
     for circuit in sorted({r["circuit"] for r in results}):
         out[circuit] = {}
-        for algo in ["ga", "cem"]:
-            vals = sorted(r["best_fitness"] for r in results
-                          if r["circuit"] == circuit and r["algo"] == algo)
+        ga_vals = sorted(r[metric] for r in results
+                         if r["circuit"] == circuit and r["algo"] == "ga"
+                         and math.isfinite(r[metric]))
+        cem_vals = sorted(r[metric] for r in results
+                          if r["circuit"] == circuit and r["algo"] == "cem"
+                          and math.isfinite(r[metric]))
+        for algo, vals in [("ga", ga_vals), ("cem", cem_vals)]:
             if vals:
                 out[circuit][algo] = {
                     "min": vals[0],
@@ -69,6 +126,16 @@ def summarize(results):
                     "mean": float(np.mean(vals)),
                     "n": len(vals),
                 }
+        mw = {"u": None, "p_value": None, "significant": False, "winner": None}
+        if len(ga_vals) >= 3 and len(cem_vals) >= 3:
+            from scipy.stats import mannwhitneyu
+            u, p = mannwhitneyu(ga_vals, cem_vals, alternative="two-sided", method="asymptotic")
+            mw["u"] = float(u)
+            mw["p_value"] = float(p)
+            if p < 0.05:
+                mw["significant"] = True
+                mw["winner"] = "ga" if np.median(ga_vals) < np.median(cem_vals) else "cem"
+        out[circuit]["mannwhitneyu"] = mw
     return out
 
 
@@ -79,12 +146,20 @@ def main():
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--quick", action="store_true", help="tiny params for smoke testing")
+    parser.add_argument("--budget-fair", action="store_true",
+                        help="scale GA pop/gens to match CEM's total eval budget")
+    parser.add_argument("--reeval-scenarios", type=int, default=0,
+                        help="re-evaluate best strategies with N scenarios for a low-noise comparison")
+    parser.add_argument("--baselines", action="store_true",
+                        help="evaluate naive even-split baselines per circuit")
     parser.add_argument("--output", default="outputs/comparison_results.json")
     parser.add_argument("--plot-dir", default="outputs/figures")
     args = parser.parse_args()
 
     ga_params = {**GA_PARAMS, **QUICK_GA} if args.quick else GA_PARAMS
     cem_params = {**CEM_PARAMS, **QUICK_CEM} if args.quick else CEM_PARAMS
+    if args.budget_fair:
+        ga_params = match_ga_budget(ga_params, cem_params)
     runs = min(args.runs, 2) if args.quick else args.runs
     circuits = args.circuits[:1] if args.quick else args.circuits
 
@@ -101,8 +176,21 @@ def main():
                 results.append(res)
                 print(f"[{circuit}] {algo} run {i + 1}/{runs}: {res['best_fitness']:.2f}s")
 
-    summary = summarize(results)
+    metric = "reeval_fitness" if args.reeval_scenarios else "best_fitness"
+    if args.reeval_scenarios:
+        for r in results:
+            reevaluate(r, profiles[r["circuit"]], args.reeval_scenarios)
+
+    summary = summarize(results, metric=metric)
     payload = {"results": results, "summary": summary}
+
+    if args.baselines:
+        base_budget = args.reeval_scenarios or cem_params["n_scenarios"]
+        payload["baselines"] = {
+            circuit: compute_baselines(profiles[circuit], base_budget)
+            for circuit in circuits
+        }
+
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(payload, indent=2))
     print(f"Saved {len(results)} runs to {args.output}")

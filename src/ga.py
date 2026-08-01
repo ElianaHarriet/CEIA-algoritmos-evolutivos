@@ -120,6 +120,7 @@ class GAResult:
     best_fitness: float
     history: List[GenerationRecord]
     n_generations: int
+    n_evals: int = 0
 
 
 def tournament_select(fitnesses: List[float], tournament_size: int, rng: np.random.Generator) -> int:
@@ -137,11 +138,14 @@ def run_ga(profile: CircuitProfile, params: GAParams, rng: np.random.Generator) 
     cache = {}
     history: List[GenerationRecord] = []
     best_strategy, best_fitness = None, math.inf
+    n_evals = 0
 
     def fitness_of(s):
+        nonlocal n_evals
         key = (tuple(s.compounds), tuple(s.pit_laps), s.initial_fuel_kg)
         if key not in cache:
             cache[key] = evaluate(profile, s, params.n_scenarios, rng, params.n_jobs)
+            n_evals += 1
         return cache[key]
 
     for gen in range(params.max_generations):
@@ -179,4 +183,4 @@ def run_ga(profile: CircuitProfile, params: GAParams, rng: np.random.Generator) 
         best_idx = int(np.argmin(fitnesses))
         best_strategy, best_fitness = pop[best_idx], float(fitnesses[best_idx])
 
-    return GAResult(best_strategy, best_fitness, history, len(history))
+    return GAResult(best_strategy, best_fitness, history, len(history), n_evals)

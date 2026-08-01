@@ -115,3 +115,10 @@ def test_fallback_strategy_valid_on_small_race():
     )
     s = fallback_strategy(profile)
     assert is_valid(profile, s)
+
+
+def test_run_ga_reports_eval_count(synthetic_profile):
+    params = GAParams(pop_size=8, max_generations=3, n_scenarios=5)
+    result = run_ga(synthetic_profile, params, np.random.default_rng(1))
+    assert result.n_evals > 0
+    assert result.n_evals <= params.pop_size * params.max_generations

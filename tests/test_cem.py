@@ -77,3 +77,11 @@ def test_cem_fallback_strategy_valid(synthetic_profile):
     from src.strategy_utils import fallback_strategy, is_valid
     for k in [2, 3]:
         assert is_valid(synthetic_profile, fallback_strategy(synthetic_profile, n_pits=k))
+
+
+def test_run_cem_reports_eval_count(synthetic_profile):
+    params = CEMParams(pop_size=10, max_iterations=3, n_scenarios=5, max_pits=2)
+    result = run_cem(synthetic_profile, params, np.random.default_rng(1))
+    assert result.n_evals > 0
+    budget = params.pop_size * params.max_iterations * params.max_pits
+    assert budget <= result.n_evals <= budget + params.max_pits
