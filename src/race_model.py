@@ -19,9 +19,29 @@ def _stationary_distribution(trans_probs: list[list[float]], n_steps: int = 100)
     return pi.tolist()
 
 
+def _initial_weather_distribution(matrix: WeatherMatrix) -> list[float]:
+    """Initial state distribution for weather sampling.
+
+    Uses the empirical dry_ratio when available (robust to degenerate/absorbing
+    transition matrices, where the stationary distribution is not meaningful).
+    """
+    n_states = len(matrix.states)
+    if "dry" in matrix.states and 0.0 <= matrix.dry_ratio <= 1.0:
+        dry_idx = matrix.states.index("dry")
+        init = [0.0] * n_states
+        init[dry_idx] = matrix.dry_ratio
+        if n_states > 1:
+            others = (1.0 - matrix.dry_ratio) / (n_states - 1)
+            for i in range(n_states):
+                if i != dry_idx:
+                    init[i] = others
+        return init
+    return _stationary_distribution(matrix.transition_probs)
+
+
 def sample_weather_sequence(matrix: WeatherMatrix, total_laps: int, rng: np.random.Generator) -> List[str]:
     n_states = len(matrix.states)
-    init_probs = _stationary_distribution(matrix.transition_probs)
+    init_probs = _initial_weather_distribution(matrix)
     idx = int(rng.choice(n_states, p=init_probs))
     seq = [matrix.states[idx]]
     for _ in range(1, total_laps):

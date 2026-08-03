@@ -9,6 +9,7 @@ from src.race_model import (
     validate_strategy,
     compute_fitness,
     _stationary_distribution,
+    _initial_weather_distribution,
     RaceResult,
     LapRecord,
 )
@@ -97,6 +98,40 @@ def test_stationary_distribution_converges():
     assert len(pi) == 2
     assert abs(sum(pi) - 1.0) < 1e-6
     assert all(p >= 0 for p in pi)
+
+
+def test_initial_weather_distribution_uses_dry_ratio():
+    matrix = WeatherMatrix(
+        states=["dry", "wet"],
+        transition_probs=[[1.0, 0.0], [0.0, 1.0]],
+        dry_ratio=1.0,
+    )
+    init = _initial_weather_distribution(matrix)
+    assert init[0] == 1.0 and init[1] == 0.0
+
+
+def test_initial_weather_distribution_degenerate_matrix():
+    matrix = WeatherMatrix(
+        states=["dry", "wet"],
+        transition_probs=[[1.0, 0.0], [0.0, 1.0]],
+        dry_ratio=0.8,
+    )
+    init = _initial_weather_distribution(matrix)
+    assert abs(sum(init) - 1.0) < 1e-9
+    assert abs(init[0] - 0.8) < 1e-9
+
+
+def test_sample_weather_sequence_starts_dry_with_dry_ratio_one():
+    matrix = WeatherMatrix(
+        states=["dry", "wet"],
+        transition_probs=[[1.0, 0.0], [0.0, 1.0]],
+        dry_ratio=1.0,
+    )
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        seq = sample_weather_sequence(matrix, 66, rng)
+        assert seq[0] == "dry"
+        assert all(s == "dry" for s in seq)
 
 
 def test_sample_weather_sequence_3state():
