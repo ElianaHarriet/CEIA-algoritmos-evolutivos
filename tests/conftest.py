@@ -1,10 +1,25 @@
+import os
+from pathlib import Path
+
 import pytest
 import fastf1
 
 
+def _fastf1_cache_available() -> bool:
+    """True when the offline FastF1 HTTP/data cache is present."""
+    candidates = [
+        Path(os.environ.get("FASTF1_CACHE_DIR", "")),
+        Path.home() / "Library" / "Caches" / "fastf1",
+        Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "fastf1",
+    ]
+    return any(d.is_dir() and any(d.iterdir()) for d in candidates if str(d))
+
+
 @pytest.fixture(scope="session")
 def spain_2024_profile():
-    """Return pre-computed CircuitProfile for Spain 2024."""
+    """Return pre-computed CircuitProfile for Spain 2024 (skips offline without cache)."""
+    if not _fastf1_cache_available():
+        pytest.skip("FastF1 cache not found; slow tests need offline data")
     from src.extract_data import extract_circuit_profile
     return extract_circuit_profile("Spain", years=[2024])
 
