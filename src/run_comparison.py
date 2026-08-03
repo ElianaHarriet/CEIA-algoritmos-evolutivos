@@ -21,18 +21,33 @@ QUICK_GA = dict(pop_size=20, max_generations=5, n_scenarios=5)
 QUICK_CEM = dict(pop_size=40, max_iterations=5, n_scenarios=5)
 
 REEVAL_SEED = 20260731
-BASELINE_SEED = 777
 
 
 def load_profile(path: Path) -> CircuitProfile:
     try:
         profile = CircuitProfile.load(str(path))
+    except FileNotFoundError as e:
+        raise ValueError(f"{path}: profile not found") from e
     except (KeyError, json.JSONDecodeError) as e:
         raise ValueError(f"{path}: could not load profile: {e}") from e
     errors = profile.validate()
     if errors:
         raise ValueError(f"{path}: invalid profile: {errors}")
     return profile
+
+
+def _positive_int(value: str) -> int:
+    ivalue = int(value)
+    if ivalue < 1:
+        raise argparse.ArgumentTypeError(f"expected >= 1, got {ivalue}")
+    return ivalue
+
+
+def _non_negative_int(value: str) -> int:
+    ivalue = int(value)
+    if ivalue < 0:
+        raise argparse.ArgumentTypeError(f"expected >= 0, got {ivalue}")
+    return ivalue
 
 
 def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
@@ -96,12 +111,16 @@ def _baselines_for(profile: CircuitProfile) -> dict[str, PitStrategy]:
     }
 
 
-def compute_baselines(profile: CircuitProfile, n_scenarios: int) -> dict[str, float]:
-    """Fitness of naive even-split strategies (reference for optimizer added value)."""
-    rng = np.random.default_rng(BASELINE_SEED)
+def compute_baselines(profile: CircuitProfile, n_scenarios: int, seed: int = REEVAL_SEED) -> dict[str, float]:
+    """Fitness of naive even-split strategies.
+
+    Each baseline gets a fresh rng at `seed` (defaults to REEVAL_SEED), the same
+    scheme `reevaluate` uses, so baselines share the identical scenario draws
+    with re-evaluated results (common random numbers -> fair comparison).
+    """
     out = {}
     for label, strategy in _baselines_for(profile).items():
-        out[label] = evaluate(profile, strategy, n_scenarios, rng)
+        out[label] = evaluate(profile, strategy, n_scenarios, np.random.default_rng(seed))
     return out
 
 
@@ -143,12 +162,12 @@ def main():
     parser = argparse.ArgumentParser(description="Run GA vs CEM comparison across circuits")
     parser.add_argument("--circuits", nargs="+", default=["Spain", "Monza"])
     parser.add_argument("--profiles-dir", default="data/profiles")
-    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--runs", type=_positive_int, default=30)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--quick", action="store_true", help="tiny params for smoke testing")
     parser.add_argument("--budget-fair", action="store_true",
                         help="scale GA pop/gens to match CEM's total eval budget")
-    parser.add_argument("--reeval-scenarios", type=int, default=0,
+    parser.add_argument("--reeval-scenarios", type=_non_negative_int, default=0,
                         help="re-evaluate best strategies with N scenarios for a low-noise comparison")
     parser.add_argument("--baselines", action="store_true",
                         help="evaluate naive even-split baselines per circuit")

@@ -47,6 +47,38 @@ def test_reevaluate_uses_fixed_seed(synthetic_profile):
     assert r1["reeval_fitness"] == r2["reeval_fitness"]
 
 
+def test_compute_baselines_uses_reeval_seed(synthetic_profile):
+    from src.run_comparison import compute_baselines, reevaluate, _baselines_for, REEVAL_SEED
+    from src.strategy_utils import evaluate
+    import numpy as np
+    bl = compute_baselines(synthetic_profile, n_scenarios=30)
+    baseline = _baselines_for(synthetic_profile)["even_2stop_HHM"]
+    rng = np.random.default_rng(REEVAL_SEED)
+    direct = evaluate(synthetic_profile, baseline, n_scenarios=30, rng=rng)
+    assert abs(bl["even_2stop_HHM"] - direct) < 1e-9
+    res = {"compounds": baseline.compounds, "pit_laps": baseline.pit_laps}
+    reeval = reevaluate(dict(res), synthetic_profile, n_scenarios=30)["reeval_fitness"]
+    assert abs(bl["even_2stop_HHM"] - reeval) < 1e-9
+
+
+def test_load_profile_missing_file_raises_value_error(tmp_path):
+    from src.run_comparison import load_profile
+    import pytest
+    with pytest.raises(ValueError):
+        load_profile(tmp_path / "nope_profile.json")
+
+
+def test_cli_rejects_invalid_int_args(monkeypatch):
+    import sys
+    from src import run_comparison
+    monkeypatch.setattr(sys, "argv", ["prog", "--runs", "0"])
+    try:
+        run_comparison.main()
+        raise AssertionError("expected SystemExit")
+    except SystemExit as e:
+        assert e.code != 0
+
+
 def test_summarize_supports_metric_and_significance():
     from src.run_comparison import summarize
     results = []
