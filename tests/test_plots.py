@@ -1,5 +1,30 @@
-from src.plots import plot_convergence, plot_boxplots, plot_optimal_strategy, plot_lap_times
+from src.plots import plot_convergence, plot_boxplots, plot_optimal_strategy, plot_lap_times, COMPOUND_COLORS, _results_metric
 from src.strategy_utils import make_strategy
+
+
+def test_compound_colors_are_distinct_and_visible():
+    assert len(set(COMPOUND_COLORS.values())) == len(COMPOUND_COLORS)
+    assert COMPOUND_COLORS["HARD"] != "#ffffff"
+    assert COMPOUND_COLORS["HARD"] != "white"
+
+
+def test_results_metric_prefers_reeval_when_present():
+    with_reeval = [{"best_fitness": 1.0, "reeval_fitness": 2.0}]
+    without_reeval = [{"best_fitness": 1.0}]
+    empty = []
+    assert _results_metric(with_reeval) == "reeval_fitness"
+    assert _results_metric(without_reeval) == "best_fitness"
+    assert _results_metric(empty) == "best_fitness"
+
+
+def test_plot_boxplots_writes_file_with_reeval_metric(tmp_path):
+    results = [
+        {"circuit": "Spain", "algo": "ga", "best_fitness": 5400.0, "reeval_fitness": 5200.0},
+        {"circuit": "Spain", "algo": "cem", "best_fitness": 5450.0, "reeval_fitness": 5190.0},
+    ]
+    out = tmp_path / "box.png"
+    plot_boxplots(results, out)
+    assert out.exists() and out.stat().st_size > 0
 
 
 def test_plot_convergence_writes_file(tmp_path):

@@ -8,6 +8,16 @@ from src.circuit_profile import CircuitProfile
 from src.race_model import PitStrategy, simulate_race
 
 
+COMPOUND_COLORS = {
+    "SOFT": "#d62728",
+    "MEDIUM": "#f2a900",
+    "HARD": "#37474f",
+    "INTERMEDIATE": "#2e7d32",
+    "WET": "#1976d2",
+}
+BAR_EDGE_COLOR = "#111111"
+
+
 def _save(fig, path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=120, bbox_inches="tight")
@@ -27,13 +37,19 @@ def plot_convergence(history, path, title="Convergencia"):
     _save(fig, path)
 
 
+def _results_metric(results) -> str:
+    """Prefer the low-noise re-evaluation metric when present in every result."""
+    return "reeval_fitness" if results and all("reeval_fitness" in r for r in results) else "best_fitness"
+
+
 def plot_boxplots(results, path):
     fig, ax = plt.subplots()
+    metric = _results_metric(results)
     circuits = sorted({r["circuit"] for r in results})
     positions, labels, data = [], [], []
     for ci, circuit in enumerate(circuits):
         for ai, algo in enumerate(["ga", "cem"]):
-            vals = [r["best_fitness"] for r in results
+            vals = [r[metric] for r in results
                     if r["circuit"] == circuit and r["algo"] == algo]
             data.append(vals)
             positions.append(ci * 3 + ai)
@@ -49,8 +65,6 @@ def plot_boxplots(results, path):
 
 def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path, algo=None):
     total = profile.total_laps
-    colors = {"SOFT": "red", "MEDIUM": "yellow", "HARD": "white",
-              "INTERMEDIATE": "green", "WET": "blue"}
     fig, ax = plt.subplots(figsize=(10, 2.5))
     stint = 0
     for lap in range(1, total + 1):
@@ -58,8 +72,8 @@ def plot_optimal_strategy(profile: CircuitProfile, strategy: PitStrategy, path, 
             ax.axvline(lap - 0.5, color="black", linewidth=0.8)
             stint += 1
         compound = strategy.compounds[stint] if stint < strategy.n_stints else strategy.compounds[-1]
-        ax.barh(0.5, 1, left=lap - 1, height=1, color=colors.get(compound, "gray"),
-                edgecolor="gray", linewidth=0.3)
+        ax.barh(0.5, 1, left=lap - 1, height=1, color=COMPOUND_COLORS.get(compound, "#9e9e9e"),
+                edgecolor=BAR_EDGE_COLOR, linewidth=0.5)
     ax.set_xlim(0, total)
     ax.set_ylim(0, 1)
     ax.set_yticks([])
