@@ -3,7 +3,16 @@ import json
 import tempfile
 from pathlib import Path
 from src.circuit_profile import CircuitProfile
-from src.extract_data import extract_circuit_profile, resolve_circuit_name
+from src.extract_data import extract_circuit_profile, resolve_circuit_name, _lap_time_to_seconds
+
+
+def test_lap_time_to_seconds_handles_nat_values():
+    import numpy as np
+    import pandas as pd
+    assert np.isnan(_lap_time_to_seconds(np.timedelta64("NaT")))
+    assert np.isnan(_lap_time_to_seconds(pd.NaT))
+    assert _lap_time_to_seconds(np.timedelta64(1500, "ms")) == 1.5
+    assert _lap_time_to_seconds(83.4) == 83.4
 
 
 @pytest.mark.slow

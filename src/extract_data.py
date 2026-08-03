@@ -1,9 +1,9 @@
-import numpy as np
 import pandas as pd
+import numpy as np
 import fastf1
 
 from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
-from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds
+from src.degradation import fit_degradation_pooled, fit_wet_compounds
 from src.pit_loss import extract_pit_loss
 from src.weather_model import build_weather_transition_matrix
 
@@ -35,7 +35,13 @@ def resolve_circuit_name(name: str) -> str:
 def _lap_time_to_seconds(lt) -> float:
     if hasattr(lt, "total_seconds"):
         return lt.total_seconds()
-    return float(lt)
+    try:
+        return float(lt / np.timedelta64(1, "s"))
+    except (TypeError, ValueError):
+        try:
+            return float(lt)
+        except (TypeError, ValueError):
+            return float("nan")
 
 
 def _load_session(year: int, circuit: str):
