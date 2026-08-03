@@ -1,5 +1,6 @@
 import math
 import numpy as np
+import pytest
 from src.cem import CEMParams, sample_strategy, _init_distributions, _select_elite_indices, _update_distributions, run_cem
 from src.strategy_utils import is_valid, make_strategy
 
@@ -98,6 +99,33 @@ def test_cem_beats_naive_baseline(synthetic_profile):
     result = run_cem(synthetic_profile, params, np.random.default_rng(42))
     assert math.isfinite(result.best_fitness)
     assert result.best_fitness < baseline
+
+
+def test_run_cem_max_pits_zero_raises(synthetic_profile):
+    params = CEMParams(pop_size=5, max_iterations=2, n_scenarios=5, max_pits=0)
+    with pytest.raises(ValueError):
+        run_cem(synthetic_profile, params, np.random.default_rng(0))
+
+
+def test_run_cem_short_race_does_not_crash():
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+    profile = CircuitProfile(
+        circuit_name="Sprint",
+        total_laps=3,
+        pit_loss_seconds=15.0,
+        compounds={
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.001, max_laps=2),
+            "MEDIUM": CompoundParams(base_time=80.2, alpha=0.001, max_laps=2),
+            "HARD": CompoundParams(base_time=80.4, alpha=0.001, max_laps=2),
+        },
+        weather_matrix=WeatherMatrix(states=["dry"], transition_probs=[[1.0]]),
+        base_lap_time_seconds=80.0,
+    )
+    params = CEMParams(pop_size=10, max_iterations=3, n_scenarios=5, max_pits=3)
+    result = run_cem(profile, params, np.random.default_rng(0))
+    assert math.isfinite(result.best_fitness)
+    assert is_valid(profile, result.best_strategy)
+    assert result.n_pits_used <= profile.total_laps - 1
 
 
 def test_cem_integration_real_profile():

@@ -156,10 +156,15 @@ def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.rando
 
 
 def run_cem(profile: CircuitProfile, params: CEMParams, rng: np.random.Generator) -> CEMResult:
-    """Run CEM for each pit count 1..max_pits and return the best result."""
+    """Run CEM for each pit count 1..min(max_pits, total_laps-1) and return the best result."""
+    if params.max_pits < 1:
+        raise ValueError(f"CEMParams.max_pits must be >= 1, got {params.max_pits}")
+    max_k = min(params.max_pits, profile.total_laps - 1)
+    if max_k < 1:
+        raise ValueError(f"Cannot run CEM: total_laps={profile.total_laps} leaves no room for pits")
     best = None
     total_evals = 0
-    for k in range(1, params.max_pits + 1):
+    for k in range(1, max_k + 1):
         result = _run_cem_k(profile, params, k, rng)
         total_evals += result.n_evals
         if best is None or result.best_fitness < best.best_fitness:
