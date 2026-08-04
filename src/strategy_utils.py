@@ -36,18 +36,28 @@ def is_valid(profile: CircuitProfile, strategy: PitStrategy) -> bool:
 
 
 def fallback_strategy(profile: CircuitProfile, n_pits: int = 2) -> PitStrategy:
-    """Deterministic fallback guaranteed valid on F1 profiles: even split, cycling compounds."""
+    """Deterministic fallback: even split with cycling compounds, preferring n_pits.
+
+    Returns a strategy valid under validate_strategy, or raises ValueError when the
+    profile cannot support any valid strategy (e.g., fewer than 2 dry compounds or
+    insufficient compound max_laps for the race distance).
+    """
     total = profile.total_laps
     dry = dry_compounds(profile)
-    for k in range(n_pits, 0, -1):
+    if len(dry) < 2:
+        raise ValueError(f"cannot build fallback strategy: need >= 2 dry compounds, got {len(dry)}")
+    if total < 2:
+        raise ValueError(f"cannot build fallback strategy: total_laps={total} < 2")
+    for k in range(min(n_pits, total - 1), 0, -1):
         laps = fix_pit_laps(profile, [round((i + 1) * total / (k + 1)) for i in range(k)])
         compounds = [str(dry[i % len(dry)]) for i in range(len(laps) + 1)]
         strat = make_strategy(profile, compounds, laps)
         if is_valid(profile, strat):
             return strat
-    laps = fix_pit_laps(profile, [total // 2])
-    compounds = [str(dry[i % len(dry)]) for i in range(len(laps) + 1)]
-    return make_strategy(profile, compounds, laps)
+    raise ValueError(
+        f"cannot build a valid fallback strategy for {profile.circuit_name}: "
+        f"total_laps={total}, dry={dry}"
+    )
 
 
 def evaluate(

@@ -155,3 +155,18 @@ def test_ga_integration_real_profile():
     result = run_ga(profile, params, np.random.default_rng(42))
     assert math.isfinite(result.best_fitness)
     assert is_valid(profile, result.best_strategy)
+
+
+def test_fallback_strategy_raises_on_single_compound_profile():
+    from src.strategy_utils import fallback_strategy
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+    profile = CircuitProfile(
+        circuit_name="Single",
+        total_laps=66,
+        pit_loss_seconds=22.0,
+        compounds={"SOFT": CompoundParams(base_time=81.5, alpha=0.001, max_laps=40)},
+        weather_matrix=WeatherMatrix(states=["dry"], transition_probs=[[1.0]]),
+        base_lap_time_seconds=81.5,
+    )
+    with pytest.raises(ValueError):
+        fallback_strategy(profile)

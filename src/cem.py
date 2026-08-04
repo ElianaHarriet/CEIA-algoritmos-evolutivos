@@ -149,7 +149,10 @@ def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.rando
                               [pop[i] for i in elite_idx], params.learning_rate)
 
     if best_strategy is None:
-        best_strategy = _fallback_strategy(profile, k)
+        try:
+            best_strategy = _fallback_strategy(profile, k)
+        except ValueError:
+            best_strategy = fallback_strategy(profile)
         best_fitness = evaluate(profile, best_strategy, params.n_scenarios, rng, params.n_jobs)
         n_evals += 1
     return CEMResult(best_strategy, best_fitness, history, len(history), k, n_evals)
