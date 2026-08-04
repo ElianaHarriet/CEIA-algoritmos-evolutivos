@@ -1,17 +1,15 @@
-import numpy as np
 import pandas as pd
+import numpy as np
 import fastf1
 
 from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
-from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds
+from src.degradation import fit_degradation_pooled, fit_wet_compounds
 from src.pit_loss import extract_pit_loss
 from src.weather_model import build_weather_transition_matrix
 
 
 FUEL_EFFECT = 0.03
 INITIAL_FUEL = 110.0
-MEDIUM_DELTA_MIN = 0.15
-HARD_DELTA_MIN = 0.20
 
 CIRCUIT_ALIASES = {
     "Spa": "Belgium",
@@ -37,7 +35,13 @@ def resolve_circuit_name(name: str) -> str:
 def _lap_time_to_seconds(lt) -> float:
     if hasattr(lt, "total_seconds"):
         return lt.total_seconds()
-    return float(lt)
+    try:
+        return float(lt / np.timedelta64(1, "s"))
+    except (TypeError, ValueError):
+        try:
+            return float(lt)
+        except (TypeError, ValueError):
+            return float("nan")
 
 
 def _load_session(year: int, circuit: str):
@@ -63,6 +67,8 @@ def extract_circuit_profile(
 
     for year in years:
         laps, weather = _load_session(year, circuit_name)
+        laps = laps.copy()
+        laps["year"] = year
         all_laps.append(laps)
         all_weather.append(weather)
 
@@ -94,38 +100,15 @@ def extract_circuit_profile(
         + pooled.track_evolution_per_lap
     )
 
-    med_delta = max(MEDIUM_DELTA_MIN, pooled.compounds["MEDIUM"].delta)
-    hard_delta = max(HARD_DELTA_MIN, med_delta, pooled.compounds["HARD"].delta)
-
-    MAX_MED_DELTA = 3.0
-    MAX_HARD_DELTA = 5.0
-    if pooled.compounds["SOFT"].n_samples < 5:
-        if med_delta > MAX_MED_DELTA or hard_delta > MAX_HARD_DELTA:
-            excess = max(
-                med_delta - MAX_MED_DELTA,
-                hard_delta - MAX_HARD_DELTA,
-                0.0,
-            )
-            base_lap_time += excess
-            med_delta = min(med_delta, MAX_MED_DELTA)
-            hard_delta = min(hard_delta, MAX_HARD_DELTA)
-            hard_delta = max(hard_delta, med_delta)
-
     compounds = {}
     for name in ["SOFT", "MEDIUM", "HARD"]:
-        if name == "SOFT":
-            cd = 0.0
-        elif name == "MEDIUM":
-            cd = med_delta
-        else:
-            cd = hard_delta
-        deg = max(pooled.compounds[name].degradation, 0.0)
+        cf = pooled.compounds[name]
         compounds[name] = CompoundParams(
-            delta=cd,
-            degradation=deg,
-            max_laps=pooled.compounds[name].max_laps,
-            r_squared=pooled.compounds[name].r_squared,
-            n_samples=pooled.compounds[name].n_samples,
+            base_time=cf.base_time,
+            alpha=max(cf.alpha, 0.0),
+            max_laps=cf.max_laps,
+            r_squared=cf.r_squared,
+            n_samples=cf.n_samples,
         )
 
     pit_loss = extract_pit_loss(laps)
@@ -157,10 +140,9 @@ def extract_circuit_profile(
     wet_compounds = {}
     for name in ["INTERMEDIATE", "WET"]:
         wf = wet_fits[name]
-        wet_delta = wf.delta - base_lap_time if wf.n_samples >= 3 else wf.delta
         wet_compounds[name] = CompoundParams(
-            delta=wet_delta,
-            degradation=max(wf.degradation, 0.0),
+            base_time=wf.base_time,
+            alpha=max(wf.alpha, 0.0),
             max_laps=wf.max_laps,
             r_squared=wf.r_squared,
             n_samples=wf.n_samples,

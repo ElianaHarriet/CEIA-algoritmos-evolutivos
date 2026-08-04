@@ -3,7 +3,16 @@ import json
 import tempfile
 from pathlib import Path
 from src.circuit_profile import CircuitProfile
-from src.extract_data import extract_circuit_profile, resolve_circuit_name
+from src.extract_data import extract_circuit_profile, resolve_circuit_name, _lap_time_to_seconds
+
+
+def test_lap_time_to_seconds_handles_nat_values():
+    import numpy as np
+    import pandas as pd
+    assert np.isnan(_lap_time_to_seconds(np.timedelta64("NaT")))
+    assert np.isnan(_lap_time_to_seconds(pd.NaT))
+    assert _lap_time_to_seconds(np.timedelta64(1500, "ms")) == 1.5
+    assert _lap_time_to_seconds(83.4) == 83.4
 
 
 @pytest.mark.slow
@@ -19,9 +28,8 @@ def test_extract_circuit_profile_structure():
         assert c in profile.compounds
         assert profile.compounds[c].max_laps > 10
 
-    # SOFT delta should be small (base compound, fresh lap median - fastest lap)
-    # Race pace is typically 3-7s slower than absolute fastest lap
-    assert profile.compounds["SOFT"].delta < 10.0, f"SOFT delta too large: {profile.compounds['SOFT'].delta}"
+    # SOFT base_time should be reasonable (race pace, not unrealistic)
+    assert profile.compounds["SOFT"].base_time < 100.0, f"SOFT base_time too large: {profile.compounds['SOFT'].base_time}"
 
     assert profile.pit_loss_seconds > 10
     assert profile.base_lap_time_seconds > 70
@@ -34,7 +42,7 @@ def test_extract_circuit_profile_structure():
     # Degradation should be NON-NEGATIVE with the pooled model
     # (fuel effect + track evolution separated from tire wear)
     for c in ["SOFT", "MEDIUM", "HARD"]:
-        assert profile.compounds[c].degradation >= 0.0, f"{c} degradation is {profile.compounds[c].degradation}"
+        assert profile.compounds[c].alpha >= 0.0, f"{c} alpha is {profile.compounds[c].alpha}"
 
     # New fields
     assert profile.fuel_effect_seconds_per_kg > 0
@@ -58,7 +66,7 @@ def test_extract_circuit_profile_json_roundtrip():
         loaded = CircuitProfile.load(tmp_path)
         assert loaded.circuit_name == profile.circuit_name
         assert loaded.total_laps == profile.total_laps
-        assert loaded.compounds["SOFT"].delta == profile.compounds["SOFT"].delta
+        assert loaded.compounds["SOFT"].base_time == profile.compounds["SOFT"].base_time
         assert loaded.safety_car_probability == profile.safety_car_probability
         assert loaded.compounds["SOFT"].n_samples == profile.compounds["SOFT"].n_samples
     finally:
@@ -72,8 +80,8 @@ def test_multi_year_parameters_stable():
     profile_multi = extract_circuit_profile("Spain", years=[2023, 2024])
 
     for c in ["SOFT", "MEDIUM", "HARD"]:
-        diff = abs(profile_2024.compounds[c].degradation - profile_multi.compounds[c].degradation)
-        assert diff < 0.05, f"{c} degradation unstable: diff={diff:.4f}"
+        diff = abs(profile_2024.compounds[c].alpha - profile_multi.compounds[c].alpha)
+        assert diff < 0.05, f"{c} alpha unstable: diff={diff:.4f}"
 
 
 @pytest.mark.slow
@@ -84,7 +92,7 @@ def test_multi_year_silverstone():
     assert profile.total_laps > 40
     for c in ["SOFT", "MEDIUM", "HARD"]:
         assert c in profile.compounds
-        assert profile.compounds[c].degradation >= 0.0
+        assert profile.compounds[c].alpha >= 0.0
         assert profile.compounds[c].n_samples > 0
     errors = profile.validate()
     assert len(errors) == 0, errors
@@ -99,6 +107,35 @@ def test_multi_year_sample_count_increases():
         assert profile_multi.compounds[c].n_samples >= profile_single.compounds[c].n_samples, (
             f"{c}: multi={profile_multi.compounds[c].n_samples} < single={profile_single.compounds[c].n_samples}"
         )
+
+
+def test_main_prints_base_time_and_alpha(capsys, monkeypatch):
+    """main.py prints the new exponential fields (base_time, alpha)."""
+    import main as main_mod
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+
+    def fake_extract(name, years):
+        return CircuitProfile(
+            circuit_name=name,
+            total_laps=66,
+            pit_loss_seconds=22.0,
+            compounds={
+                "SOFT": CompoundParams(base_time=81.5, alpha=0.001, max_laps=26),
+                "MEDIUM": CompoundParams(base_time=81.65, alpha=0.001, max_laps=31),
+                "HARD": CompoundParams(base_time=81.7, alpha=0.001, max_laps=37),
+            },
+            weather_matrix=WeatherMatrix(
+                states=["dry", "wet"],
+                transition_probs=[[0.99, 0.01], [0.1, 0.9]],
+            ),
+            base_lap_time_seconds=81.5,
+        )
+
+    monkeypatch.setattr(main_mod, "extract_circuit_profile", fake_extract)
+    main_mod.main(argv=["Synthetic", "-o", "/tmp/main_test.json"])
+    out = capsys.readouterr().out
+    assert "base=81.500s" in out
+    assert "alpha=0.0010" in out
 
 
 def test_resolve_circuit_name_identity():

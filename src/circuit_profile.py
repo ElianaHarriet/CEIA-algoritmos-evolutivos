@@ -4,8 +4,8 @@ from typing import Dict, List
 
 @dataclass
 class CompoundParams:
-    delta: float
-    degradation: float
+    base_time: float
+    alpha: float
     max_laps: float
     r_squared: float = 0.0
     n_samples: int = 0
@@ -15,6 +15,11 @@ class CompoundParams:
 
     @classmethod
     def from_dict(cls, data: dict) -> "CompoundParams":
+        data = dict(data)
+        if "delta" in data and "base_time" not in data:
+            data["base_time"] = data.pop("delta")
+        if "degradation" in data and "alpha" not in data:
+            data["alpha"] = data.pop("degradation")
         return cls(**data)
 
 
@@ -103,8 +108,10 @@ class CircuitProfile:
             if cp is None:
                 errors.append(f"missing compound {name}")
                 continue
-            if cp.degradation < 0:
-                errors.append(f"{name}.degradation={cp.degradation} is negative")
+            if cp.base_time <= 0:
+                errors.append(f"{name}.base_time={cp.base_time} must be > 0")
+            if cp.alpha < 0:
+                errors.append(f"{name}.alpha={cp.alpha} is negative")
             if cp.n_samples > 0 and cp.max_laps <= 0:
                 errors.append(f"{name}.max_laps={cp.max_laps} but n_samples={cp.n_samples}")
         if self.track_evolution_per_lap < -1.0 or self.track_evolution_per_lap > 1.0:
@@ -131,8 +138,8 @@ class CircuitProfile:
             if abs(sum(row) - 1.0) > 0.01:
                 errors.append(f"weather row {i} sums to {sum(row):.3f}, expected 1.0")
         for name, cp in self.wet_compounds.items():
-            if cp.degradation < 0:
-                errors.append(f"{name}.degradation={cp.degradation} is negative")
+            if cp.alpha < 0:
+                errors.append(f"{name}.alpha={cp.alpha} is negative")
             if cp.n_samples > 0 and cp.max_laps <= 0:
                 errors.append(f"{name}.max_laps={cp.max_laps} but n_samples={cp.n_samples}")
         return errors

@@ -19,9 +19,29 @@ def _stationary_distribution(trans_probs: list[list[float]], n_steps: int = 100)
     return pi.tolist()
 
 
+def _initial_weather_distribution(matrix: WeatherMatrix) -> list[float]:
+    """Initial state distribution for weather sampling.
+
+    Uses the empirical dry_ratio when available (robust to degenerate/absorbing
+    transition matrices, where the stationary distribution is not meaningful).
+    """
+    n_states = len(matrix.states)
+    if "dry" in matrix.states and 0.0 <= matrix.dry_ratio <= 1.0:
+        dry_idx = matrix.states.index("dry")
+        init = [0.0] * n_states
+        init[dry_idx] = matrix.dry_ratio
+        if n_states > 1:
+            others = (1.0 - matrix.dry_ratio) / (n_states - 1)
+            for i in range(n_states):
+                if i != dry_idx:
+                    init[i] = others
+        return init
+    return _stationary_distribution(matrix.transition_probs)
+
+
 def sample_weather_sequence(matrix: WeatherMatrix, total_laps: int, rng: np.random.Generator) -> List[str]:
     n_states = len(matrix.states)
-    init_probs = _stationary_distribution(matrix.transition_probs)
+    init_probs = _initial_weather_distribution(matrix)
     idx = int(rng.choice(n_states, p=init_probs))
     seq = [matrix.states[idx]]
     for _ in range(1, total_laps):
@@ -198,7 +218,6 @@ def simulate_race(
     fuel_per_lap = profile.total_fuel_kg / total_laps
     fuel_remaining = strategy.initial_fuel_kg
     pit_loss = profile.pit_loss_seconds
-    base_lap = profile.base_lap_time_seconds
     fuel_effect = profile.fuel_effect_seconds_per_kg
     track_evol = profile.track_evolution_per_lap
 
@@ -231,9 +250,7 @@ def simulate_race(
         fuel_before = fuel_remaining
 
         lap_time = (
-            base_lap
-            + cpd.delta
-            + cpd.degradation * tyre_life
+            cpd.base_time * math.exp(cpd.alpha * tyre_life)
             + track_evol * (lap_num - 1)
             + fuel_effect * (fuel_before - profile.total_fuel_kg)
         )
