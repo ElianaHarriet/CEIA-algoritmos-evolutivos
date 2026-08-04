@@ -117,10 +117,11 @@ def plot_results(payload, profiles, out_dir):
         plot_convergence(r["history"],
                          out / f"convergence_{r['circuit'].lower()}_{r['algo']}.png",
                          title=f"Convergencia {r['algo'].upper()} — {r['circuit']}")
+    best_metric = _results_metric(results)
     for circuit, profile in profiles.items():
         for algo in ["ga", "cem"]:
             best = min((r for r in results if r["circuit"] == circuit and r["algo"] == algo),
-                       key=lambda r: r["best_fitness"], default=None)
+                       key=lambda r: r[best_metric], default=None)
             if best is None:
                 continue
             strategy = PitStrategy(compounds=best["compounds"], pit_laps=best["pit_laps"],

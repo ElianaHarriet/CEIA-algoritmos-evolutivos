@@ -72,3 +72,26 @@ def test_plot_results_generates_both_algos(tmp_path, synthetic_profile):
                  "optimal_strategy_synthetic_ga.png", "optimal_strategy_synthetic_cem.png",
                  "lap_times_synthetic_ga.png", "lap_times_synthetic_cem.png"]:
         assert (tmp_path / name).exists(), name
+
+
+def test_plot_results_selects_reeval_best(monkeypatch, tmp_path, synthetic_profile):
+    from src.plots import plot_results
+    captured = {}
+
+    def fake_plot_optimal(profile, strategy, path, algo=None):
+        captured[(strategy.compounds[0], strategy.pit_laps[0])] = algo
+
+    monkeypatch.setattr("src.plots.plot_optimal_strategy", fake_plot_optimal)
+    payload = {
+        "results": [
+            {"circuit": "Synthetic", "algo": "ga", "best_fitness": 5195.0, "reeval_fitness": 5200.0,
+             "compounds": ["SOFT", "HARD"], "pit_laps": [33],
+             "history": [{"x": 0, "best": 5195.0, "mean": 5200.0}]},
+            {"circuit": "Synthetic", "algo": "ga", "best_fitness": 5196.0, "reeval_fitness": 5190.0,
+             "compounds": ["SOFT", "MEDIUM"], "pit_laps": [21],
+             "history": [{"x": 0, "best": 5196.0, "mean": 5200.0}]},
+        ],
+    }
+    profiles = {"Synthetic": synthetic_profile}
+    plot_results(payload, profiles, str(tmp_path))
+    assert captured == {("SOFT", 21): "ga"}
