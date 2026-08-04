@@ -1,5 +1,6 @@
 import math
 import numpy as np
+import pytest
 from src.ga import GAParams, random_strategy, mutate, crossover, run_ga, tournament_select
 from src.strategy_utils import is_valid
 
@@ -116,6 +117,16 @@ def test_fallback_strategy_valid_on_small_race():
     s = fallback_strategy(profile)
     assert is_valid(profile, s)
 
+
+def test_run_ga_max_pits_zero_raises(synthetic_profile):
+    params = GAParams(pop_size=5, max_generations=2, n_scenarios=5, max_pits=0)
+    with pytest.raises(ValueError):
+        run_ga(synthetic_profile, params, np.random.default_rng(0))
+
+
+def test_random_strategy_max_pits_zero_uses_fallback(synthetic_profile):
+    s = random_strategy(synthetic_profile, np.random.default_rng(0), max_pits=0)
+    assert is_valid(synthetic_profile, s)
 
 def test_run_ga_reports_eval_count(synthetic_profile):
     params = GAParams(pop_size=8, max_generations=3, n_scenarios=5)

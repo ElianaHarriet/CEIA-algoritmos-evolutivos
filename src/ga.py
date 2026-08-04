@@ -29,6 +29,8 @@ def random_strategy(profile: CircuitProfile, rng: np.random.Generator, max_pits:
     if total < 2 or not dry:
         return fallback_strategy(profile)
     n_pits_max = min(max_pits, total - 1)
+    if n_pits_max < 1:
+        return fallback_strategy(profile)
     for _ in range(500):
         n_pits = int(rng.integers(1, n_pits_max + 1))
         laps = sorted(int(l) for l in rng.choice(np.arange(1, total), size=n_pits, replace=False))
@@ -134,6 +136,8 @@ def tournament_select(fitnesses: List[float], tournament_size: int, rng: np.rand
 
 
 def run_ga(profile: CircuitProfile, params: GAParams, rng: np.random.Generator) -> GAResult:
+    if params.max_pits < 1:
+        raise ValueError(f"GAParams.max_pits must be >= 1, got {params.max_pits}")
     pop = [random_strategy(profile, rng, params.max_pits) for _ in range(params.pop_size)]
     cache = {}
     history: List[GenerationRecord] = []
