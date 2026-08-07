@@ -10,7 +10,7 @@ from src.ga import GAParams, run_ga
 from src.cem import CEMParams, run_cem
 from src.plots import plot_results
 from src.race_model import PitStrategy
-from src.strategy_utils import evaluate
+from src.strategy_utils import dry_compounds, evaluate
 
 
 GA_PARAMS = dict(pop_size=60, max_generations=30, mut_rate=0.2, cx_rate=0.8,
@@ -48,6 +48,15 @@ def _non_negative_int(value: str) -> int:
     if ivalue < 0:
         raise argparse.ArgumentTypeError(f"expected >= 0, got {ivalue}")
     return ivalue
+
+
+def _load_checkpoint(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
 
 
 def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
@@ -103,12 +112,14 @@ def _baselines_for(profile: CircuitProfile) -> dict[str, PitStrategy]:
     third, two_third = total // 3, 2 * total // 3
     half = total // 2
     quarter = total // 4
-    return {
+    candidates = {
         "even_2stop_SMH": PitStrategy(["SOFT", "MEDIUM", "HARD"], [third, two_third], profile.total_fuel_kg),
         "even_2stop_HHM": PitStrategy(["HARD", "HARD", "MEDIUM"], [third, two_third], profile.total_fuel_kg),
         "even_2stop_HM": PitStrategy(["HARD", "MEDIUM"], [half], profile.total_fuel_kg),
         "even_3stop_SMHS": PitStrategy(["SOFT", "MEDIUM", "HARD", "SOFT"], [quarter, half, 3 * quarter], profile.total_fuel_kg),
     }
+    usable = set(dry_compounds(profile))
+    return {label: s for label, s in candidates.items() if set(s.compounds) <= usable}
 
 
 def compute_baselines(profile: CircuitProfile, n_scenarios: int, seed: int = REEVAL_SEED) -> dict[str, float]:
@@ -158,6 +169,35 @@ def summarize(results, metric="best_fitness"):
     return out
 
 
+def merge_shards(shard_paths, output: Path, plot_dir, profiles_dir):
+    """Merge checkpoint shard files into a single payload (dedupe by circuit/algo/seed)."""
+    results, baselines = [], {}
+    for sp in shard_paths:
+        data = _load_checkpoint(Path(sp))
+        results.extend(data.get("results", []))
+        baselines.update(data.get("baselines", {}))
+    seen, dedup = set(), []
+    for r in results:
+        key = (r["circuit"], r["algo"], r["seed"])
+        if key not in seen:
+            seen.add(key)
+            dedup.append(r)
+    metric = "reeval_fitness" if any("reeval_fitness" in r for r in dedup) else "best_fitness"
+    summary = summarize(dedup, metric=metric)
+    payload = {"results": dedup, "summary": summary}
+    if baselines:
+        payload["baselines"] = baselines
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, indent=2))
+    if plot_dir:
+        profiles = {}
+        for circuit in sorted({r["circuit"] for r in dedup}):
+            profiles[circuit] = load_profile(Path(profiles_dir) / f"{circuit.lower()}_profile.json")
+        plot_results(payload, profiles, plot_dir)
+        print(f"Figures in {plot_dir}", flush=True)
+    print(f"Merged {len(dedup)} runs -> {output}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run GA vs CEM comparison across circuits")
     parser.add_argument("--circuits", nargs="+", default=["Spain", "Monza"])
@@ -173,51 +213,72 @@ def main():
                         help="evaluate naive even-split baselines per circuit")
     parser.add_argument("--output", default="outputs/comparison_results.json")
     parser.add_argument("--plot-dir", default="outputs/figures")
+    parser.add_argument("--n-jobs", type=_positive_int, default=1,
+                        help="parallel workers for Monte-Carlo evaluation (GA and CEM)")
+    parser.add_argument("--merge-shards", nargs="+", metavar="SHARD", default=None,
+                        help="merge checkpoint shard files into --output and exit")
     args = parser.parse_args()
+
+    if args.merge_shards:
+        merge_shards(args.merge_shards, Path(args.output), args.plot_dir, args.profiles_dir)
+        return
 
     ga_params = {**GA_PARAMS, **QUICK_GA} if args.quick else GA_PARAMS
     cem_params = {**CEM_PARAMS, **QUICK_CEM} if args.quick else CEM_PARAMS
+    ga_params = {**ga_params, "n_jobs": args.n_jobs}
+    cem_params = {**cem_params, "n_jobs": args.n_jobs}
     if args.budget_fair:
         ga_params = match_ga_budget(ga_params, cem_params)
     runs = min(args.runs, 2) if args.quick else args.runs
     circuits = args.circuits[:1] if args.quick else args.circuits
 
+    metric = "reeval_fitness" if args.reeval_scenarios else "best_fitness"
+    cp = _load_checkpoint(Path(args.output))
+    results = list(cp.get("results", []))
+    baselines = dict(cp.get("baselines", {}))
+    existing = {(r["circuit"], r["algo"], r["seed"]) for r in results}
+
     profiles = {}
-    results = []
     for circuit in circuits:
         profile = load_profile(Path(args.profiles_dir) / f"{circuit.lower()}_profile.json")
         profiles[circuit] = profile
-        print(f"[{circuit}] loaded profile: {profile.total_laps} laps")
-        for i in range(runs):
+        print(f"[{circuit}] loaded profile: {profile.total_laps} laps", flush=True)
+        missing = [i for i in range(runs)
+                   if any((circuit, algo, args.seed + i) not in existing for algo in ["ga", "cem"])]
+        if len(missing) < runs:
+            print(f"[{circuit}] resume: {runs - len(missing)} of {runs} seeds already in checkpoint", flush=True)
+        for i in missing:
             seed = args.seed + i
             for algo in ["ga", "cem"]:
                 res = run_once(circuit, profile, algo, seed, ga_params, cem_params)
                 results.append(res)
-                print(f"[{circuit}] {algo} run {i + 1}/{runs}: {res['best_fitness']:.2f}s")
-
-    metric = "reeval_fitness" if args.reeval_scenarios else "best_fitness"
-    if args.reeval_scenarios:
-        for r in results:
-            reevaluate(r, profiles[r["circuit"]], args.reeval_scenarios)
+                existing.add((circuit, algo, seed))
+                print(f"[{circuit}] {algo} run {i + 1}/{runs}: {res['best_fitness']:.2f}s", flush=True)
+        if args.reeval_scenarios:
+            for r in [r for r in results if r["circuit"] == circuit and "reeval_fitness" not in r]:
+                reevaluate(r, profile, args.reeval_scenarios)
+        if args.baselines and circuit not in baselines:
+            base_budget = args.reeval_scenarios or cem_params["n_scenarios"]
+            baselines[circuit] = compute_baselines(profile, base_budget)
+        payload = {"results": results, "summary": summarize(results, metric=metric)}
+        if baselines:
+            payload["baselines"] = baselines
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(json.dumps(payload, indent=2))
+        print(f"[{circuit}] checkpoint written: {len(results)} runs -> {args.output}", flush=True)
 
     summary = summarize(results, metric=metric)
     payload = {"results": results, "summary": summary}
-
-    if args.baselines:
-        base_budget = args.reeval_scenarios or cem_params["n_scenarios"]
-        payload["baselines"] = {
-            circuit: compute_baselines(profiles[circuit], base_budget)
-            for circuit in circuits
-        }
-
+    if baselines:
+        payload["baselines"] = baselines
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(payload, indent=2))
-    print(f"Saved {len(results)} runs to {args.output}")
-    print(json.dumps(summary, indent=2))
+    print(f"Saved {len(results)} runs to {args.output}", flush=True)
+    print(json.dumps(summary, indent=2), flush=True)
 
     if args.plot_dir:
         plot_results(payload, profiles, args.plot_dir)
-        print(f"Figures in {args.plot_dir}")
+        print(f"Figures in {args.plot_dir}", flush=True)
 
 
 if __name__ == "__main__":

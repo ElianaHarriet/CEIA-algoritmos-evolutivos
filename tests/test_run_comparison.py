@@ -169,3 +169,109 @@ def test_main_e2e(tmp_path, monkeypatch, synthetic_profile):
     assert (figs / "boxplots_ga_vs_cem.png").exists()
     assert (figs / "optimal_strategy_synthetic_ga.png").exists()
     assert (figs / "optimal_strategy_synthetic_cem.png").exists()
+
+
+def test_main_n_jobs_propagated(tmp_path, monkeypatch, synthetic_profile):
+    import json
+    import sys
+    from src import run_comparison
+
+    monkeypatch.setattr(run_comparison, "load_profile", lambda path: synthetic_profile)
+    captured = []
+
+    def fake_run_once(circuit, profile, algo, seed, ga_params, cem_params):
+        captured.append((algo, dict(ga_params), dict(cem_params)))
+        if algo == "ga":
+            compounds, pit_laps, fitness = ["SOFT", "HARD"], [26], 5200.0
+        else:
+            compounds, pit_laps, fitness = ["SOFT", "SOFT", "HARD"], [22, 44], 5150.0
+        return {
+            "circuit": circuit, "algo": algo, "seed": seed,
+            "best_fitness": fitness, "n_stints": 2, "n_pits": 1,
+            "compounds": compounds, "pit_laps": pit_laps,
+            "n_evals": 50, "n_simulations": 100,
+            "history": [{"x": 0, "best": 5300.0, "mean": 5350.0}],
+        }
+
+    monkeypatch.setattr(run_comparison, "run_once", fake_run_once)
+    monkeypatch.setattr(sys, "argv", [
+        "prog", "--circuits", "Synthetic", "--runs", "2", "--quick",
+        "--n-jobs", "4", "--output", str(tmp_path / "out.json"),
+        "--plot-dir", str(tmp_path / "figs"),
+    ])
+    run_comparison.main()
+    assert len(captured) == 4
+    for algo, gp, cp in captured:
+        assert gp["n_jobs"] == 4
+        assert cp["n_jobs"] == 4
+
+
+def test_load_checkpoint_missing_or_corrupt(tmp_path):
+    from src.run_comparison import _load_checkpoint
+    assert _load_checkpoint(tmp_path / "nope.json") == {}
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    assert _load_checkpoint(bad) == {}
+
+
+def test_merge_shards_dedupes_and_merges(tmp_path):
+    import json
+    from src.run_comparison import merge_shards
+    s1 = tmp_path / "s1.json"
+    s2 = tmp_path / "s2.json"
+    out = tmp_path / "out.json"
+    s1.write_text(json.dumps({"results": [
+        {"circuit": "A", "algo": "ga", "seed": 42, "best_fitness": 100.0},
+        {"circuit": "A", "algo": "ga", "seed": 43, "best_fitness": 110.0},
+    ], "baselines": {"A": {"x": 1.0}}}))
+    s2.write_text(json.dumps({"results": [
+        {"circuit": "A", "algo": "ga", "seed": 43, "best_fitness": 110.0},
+        {"circuit": "B", "algo": "cem", "seed": 42, "best_fitness": 120.0},
+    ], "baselines": {"B": {"x": 2.0}}}))
+    merge_shards([str(s1), str(s2)], out, plot_dir=None, profiles_dir="data/profiles")
+    data = json.loads(out.read_text())
+    assert len(data["results"]) == 3
+    assert data["summary"]["A"]["ga"]["n"] == 2
+    assert data["summary"]["B"]["cem"]["n"] == 1
+    assert data["baselines"] == {"A": {"x": 1.0}, "B": {"x": 2.0}}
+
+
+def test_main_resumes_from_checkpoint(tmp_path, monkeypatch, synthetic_profile):
+    import json
+    import sys
+    from src import run_comparison
+
+    monkeypatch.setattr(run_comparison, "load_profile", lambda path: synthetic_profile)
+    calls = {"n": 0}
+
+    def fake_run_once(circuit, profile, algo, seed, ga_params, cem_params):
+        calls["n"] += 1
+        fitness = 5200.0 if algo == "ga" else 5150.0
+        return {
+            "circuit": circuit, "algo": algo, "seed": seed,
+            "best_fitness": fitness, "n_stints": 2, "n_pits": 1,
+            "compounds": ["SOFT", "HARD"], "pit_laps": [26],
+            "n_evals": 50, "n_simulations": 100,
+            "history": [{"x": 0, "best": 5300.0, "mean": 5350.0}],
+        }
+
+    monkeypatch.setattr(run_comparison, "run_once", fake_run_once)
+    out = tmp_path / "out.json"
+
+    def run_cli():
+        monkeypatch.setattr(sys, "argv", [
+            "prog", "--circuits", "Synthetic", "--runs", "2", "--quick",
+            "--output", str(out), "--plot-dir", "", "--baselines",
+        ])
+        run_comparison.main()
+
+    run_cli()
+    first_runs = calls["n"]
+    assert first_runs == 4
+    assert json.loads(out.read_text())["summary"]["Synthetic"]["ga"]["n"] == 2
+
+    run_cli()
+    assert calls["n"] == first_runs
+    payload = json.loads(out.read_text())
+    assert len(payload["results"]) == 4
+    assert "Synthetic" in payload["baselines"]
