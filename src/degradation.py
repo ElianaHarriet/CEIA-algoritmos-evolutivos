@@ -63,6 +63,32 @@ def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> Compound
     )
 
 
+def _isotonic_positive(xs: list[float]) -> list[float]:
+    """Project xs onto the non-decreasing cone (L2) via pool-adjacent-violators.
+
+    Returns a monotone sequence minimizing squared error w.r.t. xs. The overall
+    level is preserved by re-centering to the input mean, so compound base times
+    keep a comparable race-pace level while respecting SOFT <= MEDIUM <= HARD.
+    """
+    blocks = [[float(v)] for v in xs]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(blocks) - 1):
+            if sum(blocks[i]) / len(blocks[i]) > sum(blocks[i + 1]) / len(blocks[i + 1]):
+                blocks[i].extend(blocks[i + 1])
+                del blocks[i + 1]
+                changed = True
+                break
+    projected = []
+    for b in blocks:
+        mean = sum(b) / len(b)
+        projected.extend([mean] * len(b))
+    mean_in = sum(xs) / len(xs)
+    mean_out = sum(projected) / len(projected)
+    return [v + (mean_in - mean_out) for v in projected]
+
+
 def fit_degradation_pooled(
     laps: pd.DataFrame,
     fuel_effect: float = FUEL_EFFECT_DEFAULT,
@@ -139,16 +165,23 @@ def fit_degradation_pooled(
 
     warnings_list = []
     compounds = {}
+    raw_base_times = [
+        intercept_centered,
+        intercept_centered + med_delta,
+        intercept_centered + hard_delta,
+    ]
+    iso_base_times = _isotonic_positive(raw_base_times)
+    iso_by_name = {"SOFT": iso_base_times[0], "MEDIUM": iso_base_times[1], "HARD": iso_base_times[2]}
     for name in ["SOFT", "MEDIUM", "HARD"]:
         sub = laps[laps["Compound"] == name]
         if name == "SOFT":
             delta = 0.0
             deg = soft_deg
         elif name == "MEDIUM":
-            delta = med_delta
+            delta = iso_by_name["MEDIUM"] - iso_by_name["SOFT"]
             deg = med_deg
         else:
-            delta = hard_delta
+            delta = iso_by_name["HARD"] - iso_by_name["SOFT"]
             deg = hard_deg
 
         n_compound = len(sub)
@@ -160,7 +193,7 @@ def fit_degradation_pooled(
 
         deg = max(deg, 0.0)
 
-        base_time_for_compound = intercept_centered + delta
+        base_time_for_compound = iso_by_name["SOFT"] + delta
         alpha_for_compound = deg / base_time_for_compound if base_time_for_compound > 0 else 0.0
 
         compounds[name] = CompoundFit(

@@ -1,7 +1,46 @@
 import pytest
 import numpy as np
 import pandas as pd
-from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds, CompoundFit, PooledDegradationResult
+from src.degradation import fit_compound_degradation, fit_degradation_pooled, fit_wet_compounds, CompoundFit, PooledDegradationResult, _isotonic_positive
+
+
+def test_isotonic_preserves_ordered():
+    xs = [80.0, 80.3, 80.8]
+    out = _isotonic_positive(xs)
+    assert out == pytest.approx(xs)
+
+
+def test_isotonic_pools_inverted_pair():
+    xs = [80.5, 80.0, 81.0]
+    out = _isotonic_positive(xs)
+    assert out[0] == pytest.approx(out[1])
+    assert out[1] <= out[2]
+
+
+def test_isotonic_pools_full_inversion_to_mean():
+    xs = [82.0, 80.5, 80.0]
+    out = _isotonic_positive(xs)
+    assert out == pytest.approx([np.mean(xs)] * 3)
+
+
+def test_isotonic_preserves_mean():
+    xs = [82.0, 80.5, 80.0]
+    out = _isotonic_positive(xs)
+    assert sum(out) == pytest.approx(sum(xs))
+
+
+def test_pooled_output_monotone_on_inverted_data():
+    """Even when SOFT is systematically slower than MEDIUM/HARD in the data,
+    the pooled fit returns physically ordered base_times (SOFT <= MEDIUM <= HARD)."""
+    deg = {"SOFT": 0.03, "MEDIUM": 0.04, "HARD": 0.05}
+    drivers = {"A": 0.2, "B": -0.2}
+    df = _gen_year_laps(80.0, drivers,
+                        [(1, 22, "SOFT"), (23, 44, "MEDIUM"), (45, 66, "HARD")],
+                        {"SOFT": 0.0, "MEDIUM": 0.0, "HARD": 0.0}, seed=7)
+    df.loc[df["Compound"] == "SOFT", "LapTime_seconds"] += 1.5
+    result = fit_degradation_pooled(df)
+    s, m, h = result.compounds["SOFT"], result.compounds["MEDIUM"], result.compounds["HARD"]
+    assert s.base_time <= m.base_time <= h.base_time
 
 
 def test_fit_compound_degradation_exponential():
