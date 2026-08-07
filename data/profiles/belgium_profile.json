@@ -1,0 +1,66 @@
+{
+  "circuit_name": "Belgium",
+  "total_laps": 44,
+  "pit_loss_seconds": 5.531000000000006,
+  "compounds": {
+    "SOFT": {
+      "base_time": 106.7584131571819,
+      "alpha": 0.0011284141300628616,
+      "max_laps": 29.0,
+      "r_squared": 0.8716374313461889,
+      "n_samples": 358
+    },
+    "MEDIUM": {
+      "base_time": 106.95410632956344,
+      "alpha": 0.0012868368904367525,
+      "max_laps": 32.0,
+      "r_squared": 0.8716374313461889,
+      "n_samples": 650
+    },
+    "HARD": {
+      "base_time": 107.2059392387754,
+      "alpha": 0.0006214942461578742,
+      "max_laps": 34.0,
+      "r_squared": 0.8716374313461889,
+      "n_samples": 370
+    }
+  },
+  "weather_matrix": {
+    "states": [
+      "dry",
+      "wet"
+    ],
+    "transition_probs": [
+      [
+        0.9924253900924103,
+        0.00757460990758976
+      ],
+      [
+        0.09502692429521699,
+        0.9049730757047831
+      ]
+    ],
+    "dry_ratio": 0.9616724738675959
+  },
+  "base_lap_time_seconds": 110.03218861810655,
+  "fuel_effect_seconds_per_kg": 0.03,
+  "total_fuel_kg": 110.0,
+  "track_evolution_per_lap": -0.02622453907535728,
+  "safety_car_probability": 0.05,
+  "wet_compounds": {
+    "INTERMEDIATE": {
+      "base_time": 80.0,
+      "alpha": 0.0,
+      "max_laps": 0.0,
+      "r_squared": 0.0,
+      "n_samples": 0
+    },
+    "WET": {
+      "base_time": 80.0,
+      "alpha": 0.0,
+      "max_laps": 0.0,
+      "r_squared": 0.0,
+      "n_samples": 0
+    }
+  }
+}
