@@ -11,6 +11,17 @@ def test_dry_compounds_returns_profile_keys(synthetic_profile):
     assert dry_compounds(synthetic_profile) == ["SOFT", "MEDIUM", "HARD"]
 
 
+def test_dry_compounds_excludes_unusable_compounds(synthetic_profile):
+    import copy
+    from src.circuit_profile import CompoundParams
+    profile = copy.deepcopy(synthetic_profile)
+    x = next(c for c in profile.compounds.values() if c.max_laps > 0)
+    profile.compounds["HARD"] = CompoundParams(
+        base_time=x.base_time, alpha=x.alpha, max_laps=0
+    )
+    assert dry_compounds(profile) == ["SOFT", "MEDIUM"]
+
+
 def test_make_strategy_uses_profile_fuel(synthetic_profile):
     s = make_strategy(synthetic_profile, ["SOFT", "HARD"], [33])
     assert s.initial_fuel_kg == synthetic_profile.total_fuel_kg

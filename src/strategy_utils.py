@@ -7,7 +7,7 @@ from src.race_model import PitStrategy, validate_strategy, compute_fitness
 
 
 def dry_compounds(profile: CircuitProfile) -> List[str]:
-    return list(profile.compounds.keys())
+    return [c for c, cp in profile.compounds.items() if cp.max_laps > 0]
 
 
 def make_strategy(profile: CircuitProfile, compounds: List[str], pit_laps: List[int]) -> PitStrategy:
