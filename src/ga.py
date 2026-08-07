@@ -58,7 +58,11 @@ def mutate(profile: CircuitProfile, strategy: PitStrategy, rng: np.random.Genera
         shift = int(rng.choice([-3, -2, -1, 1, 2, 3]))
         laps = strategy.pit_laps.copy()
         laps[i] += shift
-        candidate = make_strategy(profile, strategy.compounds.copy(), fix_pit_laps(profile, laps))
+        laps = fix_pit_laps(profile, laps)
+        if len(laps) != len(strategy.compounds) - 1:
+            candidate = strategy
+        else:
+            candidate = make_strategy(profile, strategy.compounds.copy(), laps)
     elif m == 2 and strategy.n_pits < max_pits:
         stint_idx = int(rng.integers(0, strategy.n_stints))
         start = strategy.pit_laps[stint_idx - 1] + 1 if stint_idx > 0 else 1
@@ -69,7 +73,11 @@ def mutate(profile: CircuitProfile, strategy: PitStrategy, rng: np.random.Genera
             laps.insert(stint_idx, new_lap)
             compounds = strategy.compounds.copy()
             compounds.insert(stint_idx + 1, compounds[stint_idx])
-            candidate = make_strategy(profile, compounds, fix_pit_laps(profile, laps))
+            laps = fix_pit_laps(profile, laps)
+            if len(laps) != len(compounds) - 1:
+                candidate = strategy
+            else:
+                candidate = make_strategy(profile, compounds, laps)
     elif m == 3 and strategy.n_pits >= 1:
         i = int(rng.integers(0, strategy.n_pits))
         compounds = strategy.compounds.copy()

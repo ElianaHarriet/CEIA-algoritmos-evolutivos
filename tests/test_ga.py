@@ -36,6 +36,14 @@ def test_mutate_can_change_strategy(synthetic_profile):
     assert changed
 
 
+def test_mutate_add_pit_collision_does_not_crash(synthetic_profile):
+    rng = np.random.default_rng(1234)
+    for _ in range(500):
+        s = random_strategy(synthetic_profile, rng, max_pits=3)
+        m = mutate(synthetic_profile, s, rng, max_pits=3)
+        assert is_valid(synthetic_profile, m)
+
+
 def test_crossover_children_valid_and_consistent(synthetic_profile):
     rng = np.random.default_rng(3)
     p1 = random_strategy(synthetic_profile, np.random.default_rng(1), max_pits=3)
