@@ -1,0 +1,66 @@
+{
+  "circuit_name": "Brazil",
+  "total_laps": 71,
+  "pit_loss_seconds": 20.493000000000002,
+  "compounds": {
+    "SOFT": {
+      "base_time": 75.4327119047319,
+      "alpha": 0.0,
+      "max_laps": 30.0,
+      "r_squared": 0.032792667765296435,
+      "n_samples": 653
+    },
+    "MEDIUM": {
+      "base_time": 75.4327119047319,
+      "alpha": 0.0010860788380079246,
+      "max_laps": 31.0,
+      "r_squared": 0.032792667765296435,
+      "n_samples": 333
+    },
+    "HARD": {
+      "base_time": 76.65176221987456,
+      "alpha": 0.0,
+      "max_laps": 0.0,
+      "r_squared": 0.032792667765296435,
+      "n_samples": 0
+    }
+  },
+  "weather_matrix": {
+    "states": [
+      "dry",
+      "wet"
+    ],
+    "transition_probs": [
+      [
+        0.9658346784929774,
+        0.03416532150702256
+      ],
+      [
+        0.5034054487179487,
+        0.49659455128205127
+      ]
+    ],
+    "dry_ratio": 0.6927083333333333
+  },
+  "base_lap_time_seconds": 79.92693195480074,
+  "fuel_effect_seconds_per_kg": 0.03,
+  "total_fuel_kg": 110.0,
+  "track_evolution_per_lap": -0.024830265073894145,
+  "safety_car_probability": 0.05,
+  "wet_compounds": {
+    "INTERMEDIATE": {
+      "base_time": 94.30507485718962,
+      "alpha": 0.0,
+      "max_laps": 41.0,
+      "r_squared": 0.11264390783950973,
+      "n_samples": 1064
+    },
+    "WET": {
+      "base_time": 122.08615597280054,
+      "alpha": 0.0,
+      "max_laps": 18.0,
+      "r_squared": 0.038873308258392414,
+      "n_samples": 12
+    }
+  }
+}
