@@ -50,6 +50,9 @@ class CircuitProfile:
     track_evolution_per_lap: float = 0.0
     safety_car_probability: float = 0.05
     wet_compounds: Dict[str, CompoundParams] = field(default_factory=dict)
+    weather_pace_factors: Dict[str, float] = field(
+        default_factory=lambda: {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}
+    )
 
     def to_dict(self) -> dict:
         return {
@@ -64,6 +67,7 @@ class CircuitProfile:
             "track_evolution_per_lap": self.track_evolution_per_lap,
             "safety_car_probability": self.safety_car_probability,
             "wet_compounds": {k: v.to_dict() for k, v in self.wet_compounds.items()},
+            "weather_pace_factors": dict(self.weather_pace_factors),
         }
 
     @classmethod
@@ -80,6 +84,7 @@ class CircuitProfile:
             track_evolution_per_lap=data.get("track_evolution_per_lap", 0.0),
             safety_car_probability=data.get("safety_car_probability", 0.05),
             wet_compounds={k: CompoundParams.from_dict(v) for k, v in data.get("wet_compounds", {}).items()},
+            weather_pace_factors=data.get("weather_pace_factors", {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}),
         )
 
     def save(self, path: str) -> None:
@@ -142,4 +147,9 @@ class CircuitProfile:
                 errors.append(f"{name}.alpha={cp.alpha} is negative")
             if cp.n_samples > 0 and cp.max_laps <= 0:
                 errors.append(f"{name}.max_laps={cp.max_laps} but n_samples={cp.n_samples}")
+        for state, factor in self.weather_pace_factors.items():
+            if state not in {"dry", "intermediate", "wet"}:
+                errors.append(f"weather_pace_factors has invalid state '{state}'")
+            if not (1.0 <= factor <= 1.5):
+                errors.append(f"weather_pace_factors['{state}']={factor} out of range [1.0, 1.5]")
         return errors

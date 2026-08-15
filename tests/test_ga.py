@@ -60,6 +60,17 @@ def test_tournament_select_picks_global_best(synthetic_profile):
     assert tournament_select(fitnesses, len(fitnesses), np.random.default_rng(6)) == 2
 
 
+def test_tournament_select_ignores_inf_when_finite_exist():
+    fitnesses = [math.inf, 5.0, math.inf, 8.0, 3.0]
+    best = tournament_select(fitnesses, 3, np.random.default_rng(0))
+    assert fitnesses[best] < math.inf
+
+
+def test_tournament_select_all_inf_returns_some_index():
+    fitnesses = [math.inf, math.inf, math.inf]
+    assert tournament_select(fitnesses, 2, np.random.default_rng(0)) in [0, 1, 2]
+
+
 def test_run_ga_small(synthetic_profile):
     params = GAParams(pop_size=12, max_generations=4, n_scenarios=5,
                       tournament_size=3, elitism_count=2, mut_rate=0.3, cx_rate=0.8)

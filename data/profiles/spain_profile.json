@@ -1,27 +1,27 @@
 {
   "circuit_name": "Spain",
   "total_laps": 66,
-  "pit_loss_seconds": 21.59599999999999,
+  "pit_loss_seconds": 21.582000000000022,
   "compounds": {
     "SOFT": {
-      "base_time": 78.12809448988935,
-      "alpha": 0.0011112131583255378,
+      "base_time": 78.12196201681067,
+      "alpha": 0.0011132985583581507,
       "max_laps": 27.0,
-      "r_squared": 0.9669075007685666,
-      "n_samples": 1331
+      "r_squared": 0.96689367811351,
+      "n_samples": 1312
     },
     "MEDIUM": {
-      "base_time": 78.1916548281507,
-      "alpha": 0.0010446674549087047,
+      "base_time": 78.18818646103736,
+      "alpha": 0.0010446637989109777,
       "max_laps": 35.0,
-      "r_squared": 0.9669075007685666,
-      "n_samples": 1221
+      "r_squared": 0.96689367811351,
+      "n_samples": 1220
     },
     "HARD": {
-      "base_time": 78.37900637826702,
-      "alpha": 0.0008608031653848315,
+      "base_time": 78.37605163753912,
+      "alpha": 0.0008610086306290444,
       "max_laps": 50.0,
-      "r_squared": 0.9669075007685666,
+      "r_squared": 0.96689367811351,
       "n_samples": 884
     }
   },
@@ -42,10 +42,10 @@
     ],
     "dry_ratio": 0.9978813559322034
   },
-  "base_lap_time_seconds": 81.42372888822459,
+  "base_lap_time_seconds": 81.42196201681067,
   "fuel_effect_seconds_per_kg": 0.03,
   "total_fuel_kg": 110.0,
-  "track_evolution_per_lap": -0.004365601664755687,
+  "track_evolution_per_lap": -0.004386863012349464,
   "safety_car_probability": 0.05,
   "wet_compounds": {
     "INTERMEDIATE": {
@@ -62,5 +62,10 @@
       "r_squared": 0.0,
       "n_samples": 0
     }
+  },
+  "weather_pace_factors": {
+    "dry": 1.0,
+    "intermediate": 1.03,
+    "wet": 1.0
   }
 }

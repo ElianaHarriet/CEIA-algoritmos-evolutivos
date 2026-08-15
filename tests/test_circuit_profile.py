@@ -172,3 +172,75 @@ def test_from_dict_does_not_mutate_input():
     assert cp.base_time == 80.0
     assert cp.alpha == 0.05
     assert "delta" in data and "degradation" in data
+
+
+def test_weather_pace_factors_default_on_from_dict_backcompat():
+    import json
+    data = {
+        "circuit_name": "OldProfile",
+        "total_laps": 40,
+        "pit_loss_seconds": 22.0,
+        "compounds": {
+            "SOFT": {"base_time": 80.0, "alpha": 0.001, "max_laps": 20, "n_samples": 30},
+            "MEDIUM": {"base_time": 81.0, "alpha": 0.001, "max_laps": 25, "n_samples": 30},
+            "HARD": {"base_time": 82.0, "alpha": 0.001, "max_laps": 30, "n_samples": 30},
+        },
+        "weather_matrix": {
+            "states": ["dry", "intermediate", "wet"],
+            "transition_probs": [[0.8, 0.19, 0.01], [0.2, 0.7, 0.1], [0.1, 0.2, 0.7]],
+            "dry_ratio": 0.9,
+        },
+        "base_lap_time_seconds": 80.0,
+        "wet_compounds": {},
+    }
+    profile = CircuitProfile.from_dict(data)
+    assert profile.weather_pace_factors == {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}
+    assert profile.validate() == []
+
+
+def test_weather_pace_factors_to_dict_and_validate():
+    profile = CircuitProfile(
+        circuit_name="Test",
+        total_laps=40,
+        pit_loss_seconds=22.0,
+        compounds={
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.001, max_laps=20, n_samples=30),
+            "MEDIUM": CompoundParams(base_time=81.0, alpha=0.001, max_laps=25, n_samples=30),
+            "HARD": CompoundParams(base_time=82.0, alpha=0.001, max_laps=30, n_samples=30),
+        },
+        weather_matrix=WeatherMatrix(
+            states=["dry", "intermediate", "wet"],
+            transition_probs=[[0.8, 0.19, 0.01], [0.2, 0.7, 0.1], [0.1, 0.2, 0.7]],
+            dry_ratio=0.9,
+        ),
+        base_lap_time_seconds=80.0,
+        wet_compounds={},
+        weather_pace_factors={"dry": 1.0, "intermediate": 1.05, "wet": 1.2},
+    )
+    assert profile.validate() == []
+    d = profile.to_dict()
+    assert d["weather_pace_factors"]["wet"] == 1.2
+    assert CircuitProfile.from_dict(d).weather_pace_factors["wet"] == 1.2
+
+
+def test_validate_weather_pace_factor_out_of_range():
+    profile = CircuitProfile(
+        circuit_name="Test",
+        total_laps=40,
+        pit_loss_seconds=22.0,
+        compounds={
+            "SOFT": CompoundParams(base_time=80.0, alpha=0.001, max_laps=20, n_samples=30),
+            "MEDIUM": CompoundParams(base_time=81.0, alpha=0.001, max_laps=25, n_samples=30),
+            "HARD": CompoundParams(base_time=82.0, alpha=0.001, max_laps=30, n_samples=30),
+        },
+        weather_matrix=WeatherMatrix(
+            states=["dry", "intermediate", "wet"],
+            transition_probs=[[0.8, 0.19, 0.01], [0.2, 0.7, 0.1], [0.1, 0.2, 0.7]],
+            dry_ratio=0.9,
+        ),
+        base_lap_time_seconds=80.0,
+        wet_compounds={},
+        weather_pace_factors={"dry": 1.0, "intermediate": 2.0, "wet": 1.06},
+    )
+    errors = profile.validate()
+    assert any("intermediate" in e and "out of range" in e for e in errors)

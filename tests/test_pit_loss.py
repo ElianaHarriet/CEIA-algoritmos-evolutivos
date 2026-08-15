@@ -124,3 +124,53 @@ def test_extract_pit_loss_multiple_drivers():
     # HAM baseline = median(81.0, 80.5, 81.0, 80.8) = 80.9, total = (107-80.9)+(98-80.9) = 43.2
     # median(42.2, 43.2) ≈ 42.7
     assert 40.0 < result < 45.0
+
+
+def test_extract_pit_loss_sc_lap_excluded():
+    """Pit loss ignores in-laps and out-laps run under SC (TrackStatus != 1)."""
+    laps = pd.DataFrame({
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "LapTime_seconds": [80.0, 79.5, 120.0, 115.0, 80.0, 79.8],
+        "PitInTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "TrackStatus": ["1", "1", "4", "4", "1", "1"],
+    })
+    result = extract_pit_loss(laps)
+    # Pit lap 3 ran under SC (TrackStatus=4) → pit stop excluded → 0.0
+    assert result == 0.0
+
+
+def test_extract_pit_loss_sc_out_lap_excluded():
+    """Pit loss excludes pit stops whose out-lap ran under SC."""
+    laps = pd.DataFrame({
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "LapTime_seconds": [80.0, 79.5, 105.0, 97.0, 80.0, 79.8],
+        "PitInTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "TrackStatus": ["1", "1", "1", "4", "1", "1"],
+    })
+    result = extract_pit_loss(laps)
+    # Out-lap 4 ran under SC → excluded → 0.0
+    assert result == 0.0
+
+
+def test_extract_pit_loss_green_pit_kept():
+    """Pit stops on all-green laps are still counted."""
+    laps = pd.DataFrame({
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "LapTime_seconds": [80.0, 79.5, 105.0, 97.0, 80.0, 79.8],
+        "PitInTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "TrackStatus": ["1", "1", "1", "1", "1", "1"],
+    })
+    result = extract_pit_loss(laps)
+    assert 40.0 < result < 45.0

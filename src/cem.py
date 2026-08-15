@@ -149,10 +149,24 @@ def _run_cem_k(profile: CircuitProfile, params: CEMParams, k: int, rng: np.rando
                               [pop[i] for i in elite_idx], params.learning_rate)
 
     if best_strategy is None:
-        try:
-            best_strategy = _fallback_strategy(profile, k)
-        except ValueError:
-            best_strategy = fallback_strategy(profile)
+        fallback = None
+        for kk in range(k, 0, -1):
+            try:
+                candidate = _fallback_strategy(profile, kk)
+                if candidate is not None:
+                    fallback = candidate
+                    break
+            except ValueError:
+                continue
+        if fallback is None:
+            try:
+                fallback = fallback_strategy(profile)
+            except ValueError:
+                raise ValueError(
+                    f"CEM: no valid fallback strategy for {profile.circuit_name} "
+                    f"(k={k}), cannot return a result"
+                )
+        best_strategy = fallback
         best_fitness = evaluate(profile, best_strategy, params.n_scenarios, rng, params.n_jobs)
         n_evals += 1
     return CEMResult(best_strategy, best_fitness, history, len(history), k, n_evals)

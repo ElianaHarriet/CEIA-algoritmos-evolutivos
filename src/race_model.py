@@ -149,10 +149,16 @@ def _weather_target_compound(
     stint_dry_compound: str,
     wet_compounds: dict[str, CompoundParams],
 ) -> str:
-    wet_map = {"intermediate": "INTERMEDIATE", "wet": "WET"}
-    target = wet_map.get(weather)
-    if target and target in wet_compounds and wet_compounds[target].n_samples > 0:
-        return target
+    """Compound to mount given the weather: exact wet compound when fitted, the
+    other wet compound as intermediate fallback, else the stint's dry compound
+    (staying on dry tyres incurs the rain pace penalty instead)."""
+    if weather == "dry":
+        return stint_dry_compound
+    preference = {"intermediate": ["INTERMEDIATE", "WET"], "wet": ["WET", "INTERMEDIATE"]}
+    for name in preference.get(weather, []):
+        cp = wet_compounds.get(name)
+        if cp is not None and cp.n_samples > 0:
+            return name
     return stint_dry_compound
 
 
@@ -239,7 +245,7 @@ def simulate_race(
 
         if auto_weather_pits:
             target = _weather_target_compound(weather, stint_dry_compound, profile.wet_compounds)
-            weather_pit = target != mounted_compound
+            weather_pit = target != mounted_compound and lap_num > 1
         else:
             target = stint_dry_compound
             weather_pit = False
@@ -249,8 +255,11 @@ def simulate_race(
         under_sc = lap_num in sc_laps
         fuel_before = fuel_remaining
 
+        base = cpd.base_time * math.exp(cpd.alpha * tyre_life)
+        if mounted_compound in profile.compounds and weather != "dry":
+            base *= profile.weather_pace_factors.get(weather, 1.0)
         lap_time = (
-            cpd.base_time * math.exp(cpd.alpha * tyre_life)
+            base
             + track_evol * (lap_num - 1)
             + fuel_effect * (fuel_before - profile.total_fuel_kg)
         )
@@ -280,9 +289,7 @@ def simulate_race(
             if weather_pit:
                 mounted_compound = target
             elif planned_pit:
-                dry_target = _weather_target_compound(weather, stint_dry_compound, profile.wet_compounds)
-                if dry_target == stint_dry_compound:
-                    mounted_compound = stint_dry_compound
+                mounted_compound = _weather_target_compound(weather, stint_dry_compound, profile.wet_compounds)
             cpd = _get_compound_params(profile, mounted_compound)
             tyre_life = 0
         tyre_life += 1
@@ -335,13 +342,13 @@ def compute_fitness(
     if n_jobs == 1:
         total_times = [_run_scenario(profile, strategy, sc_penalty_per_lap, auto_weather_pits, rngs[i]) for i in range(n_scenarios)]
     else:
-        total_times = []
         with ThreadPoolExecutor(max_workers=n_jobs) as executor:
             futures = {
                 executor.submit(_run_scenario, profile, strategy, sc_penalty_per_lap, auto_weather_pits, rngs[i]): i
                 for i in range(n_scenarios)
             }
+            total_times = [None] * n_scenarios
             for future in as_completed(futures):
-                total_times.append(future.result())
+                total_times[futures[future]] = future.result()
 
     return float(mean(total_times))

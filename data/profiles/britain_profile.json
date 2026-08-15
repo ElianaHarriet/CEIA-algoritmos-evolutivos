@@ -1,28 +1,28 @@
 {
   "circuit_name": "Britain",
   "total_laps": 52,
-  "pit_loss_seconds": 25.92350000000002,
+  "pit_loss_seconds": 20.476,
   "compounds": {
     "SOFT": {
-      "base_time": 89.9228609509665,
-      "alpha": 0.0009226507623001625,
+      "base_time": 89.81912488864519,
+      "alpha": 0.0006019479775322417,
       "max_laps": 30.0,
-      "r_squared": 0.2390592008013167,
-      "n_samples": 403
+      "r_squared": 0.5204137925448393,
+      "n_samples": 388
     },
     "MEDIUM": {
-      "base_time": 89.9228609509665,
-      "alpha": 0.0012700395494662448,
+      "base_time": 89.81912488864519,
+      "alpha": 0.000519112540382452,
       "max_laps": 32.0,
-      "r_squared": 0.2390592008013167,
-      "n_samples": 888
+      "r_squared": 0.5204137925448393,
+      "n_samples": 766
     },
     "HARD": {
-      "base_time": 90.45226295642986,
-      "alpha": 0.0005406721287111813,
+      "base_time": 89.91214635787472,
+      "alpha": 0.00044141290672006944,
       "max_laps": 31.0,
-      "r_squared": 0.2390592008013167,
-      "n_samples": 154
+      "r_squared": 0.5204137925448393,
+      "n_samples": 152
     }
   },
   "weather_matrix": {
@@ -42,10 +42,10 @@
     ],
     "dry_ratio": 0.8288590604026845
   },
-  "base_lap_time_seconds": 93.3711303409365,
+  "base_lap_time_seconds": 93.14185489885297,
   "fuel_effect_seconds_per_kg": 0.03,
   "total_fuel_kg": 110.0,
-  "track_evolution_per_lap": -0.0027887115056126066,
+  "track_evolution_per_lap": 0.0013521997551759468,
   "safety_car_probability": 0.05,
   "wet_compounds": {
     "INTERMEDIATE": {
@@ -62,5 +62,10 @@
       "r_squared": 0.0,
       "n_samples": 0
     }
+  },
+  "weather_pace_factors": {
+    "dry": 1.0,
+    "intermediate": 1.03,
+    "wet": 1.0158700892383805
   }
 }

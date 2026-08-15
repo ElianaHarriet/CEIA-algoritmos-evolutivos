@@ -114,6 +114,35 @@ def test_fit_compound_degradation_filters_by_compound():
     assert result.n_samples == 10
 
 
+def test_fit_compound_degradation_ignores_nan_rows():
+    """NaN lap times/tyre life are dropped before fitting."""
+    df = pd.DataFrame({
+        "Compound": ["HARD"] * 12,
+        "TyreLife": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, np.nan, np.nan],
+        "LapTime_seconds": [80.0 + 0.1 * i for i in range(1, 11)] + [np.nan, np.nan],
+    })
+    result = fit_compound_degradation(df, compound_name="HARD")
+    assert result.n_samples == 10
+    assert result.base_time > 0
+
+
+def test_fit_degradation_pooled_ignores_nan_rows():
+    """Pooled fit drops NaN rows instead of producing NaN coefficients."""
+    rows = []
+    for lap in range(1, 67):
+        rows.append({
+            "Driver": "0",
+            "Compound": "SOFT",
+            "LapNumber": lap,
+            "TyreLife": lap,
+            "LapTime_seconds": 80.0 + 0.05 * lap if lap % 5 else np.nan,
+        })
+    df = pd.DataFrame(rows)
+    result = fit_degradation_pooled(df)
+    assert np.isfinite(result.track_evolution_per_lap)
+    assert np.isfinite(result.compounds["SOFT"].base_time)
+
+
 def test_fit_degradation_pooled_recovers_parameters():
     """Pooled model recovers true degradation and evolution parameters."""
     np.random.seed(42)

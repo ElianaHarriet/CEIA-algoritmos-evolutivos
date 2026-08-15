@@ -41,6 +41,19 @@ def _is_red_flag_pit(pit_row, next_lap) -> bool:
     return False
 
 
+def _is_green_lap(lap_row) -> bool:
+    """True when the lap did not run under SC/VSC/red/yellow flags.
+
+    FastF1 TrackStatus codes: "1"=all clear, "4"=SC, "5"=red flag,
+    "6"=VSC, "2"=yellow. Laps under any non-green status are not a clean
+    measure of pit loss (times are inflated by the neutralization).
+    """
+    ts = lap_row.get("TrackStatus", "1")
+    if ts is None or pd.isna(ts):
+        return True
+    return str(ts) == "1"
+
+
 def extract_pit_loss(laps: pd.DataFrame) -> float:
     pit_laps = laps[laps["PitInTime"].notna()].copy()
     if len(pit_laps) == 0:
@@ -58,8 +71,12 @@ def extract_pit_loss(laps: pd.DataFrame) -> float:
         non_pit = driver_laps[driver_laps["PitInTime"].isna()]
         if len(non_pit) < 3:
             continue
-        baseline = non_pit["LapTime_seconds"].median()
 
+        green_non_pit = non_pit[non_pit.apply(_is_green_lap, axis=1)]
+        baseline = green_non_pit["LapTime_seconds"].median()
+
+        if not _is_green_lap(pit_row):
+            continue
         in_lap_penalty = pit_row["LapTime_seconds"] - baseline
 
         next_lap = driver_laps[driver_laps["LapNumber"] == pit_lap_num + 1]
@@ -69,6 +86,8 @@ def extract_pit_loss(laps: pd.DataFrame) -> float:
             continue
 
         if _is_red_flag_pit(pit_row, next_lap):
+            continue
+        if len(next_lap) > 0 and not _is_green_lap(next_lap.iloc[0]):
             continue
 
         out_lap_penalty = next_lap.iloc[0]["LapTime_seconds"] - baseline

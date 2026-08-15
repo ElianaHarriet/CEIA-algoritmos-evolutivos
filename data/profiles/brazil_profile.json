@@ -1,27 +1,27 @@
 {
   "circuit_name": "Brazil",
   "total_laps": 71,
-  "pit_loss_seconds": 20.493000000000002,
+  "pit_loss_seconds": 20.74200000000002,
   "compounds": {
     "SOFT": {
-      "base_time": 75.4327119047319,
+      "base_time": 75.4078816396581,
       "alpha": 0.0,
       "max_laps": 30.0,
-      "r_squared": 0.032792667765296435,
+      "r_squared": 0.032792667765296546,
       "n_samples": 653
     },
     "MEDIUM": {
-      "base_time": 75.4327119047319,
-      "alpha": 0.0010860788380079246,
+      "base_time": 75.4078816396581,
+      "alpha": 0.0010864364614399096,
       "max_laps": 31.0,
-      "r_squared": 0.032792667765296435,
+      "r_squared": 0.032792667765296546,
       "n_samples": 333
     },
     "HARD": {
-      "base_time": 76.65176221987456,
+      "base_time": 76.6269319548011,
       "alpha": 0.0,
       "max_laps": 0.0,
-      "r_squared": 0.032792667765296435,
+      "r_squared": 0.032792667765296546,
       "n_samples": 0
     }
   },
@@ -42,10 +42,10 @@
     ],
     "dry_ratio": 0.6927083333333333
   },
-  "base_lap_time_seconds": 79.92693195480074,
+  "base_lap_time_seconds": 79.92693195480079,
   "fuel_effect_seconds_per_kg": 0.03,
   "total_fuel_kg": 110.0,
-  "track_evolution_per_lap": -0.024830265073894145,
+  "track_evolution_per_lap": -0.024830265073891505,
   "safety_car_probability": 0.05,
   "wet_compounds": {
     "INTERMEDIATE": {
@@ -62,5 +62,10 @@
       "r_squared": 0.038873308258392414,
       "n_samples": 12
     }
+  },
+  "weather_pace_factors": {
+    "dry": 1.0,
+    "intermediate": 1.03,
+    "wet": 1.06
   }
 }

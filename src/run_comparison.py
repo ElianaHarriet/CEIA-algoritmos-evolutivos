@@ -23,6 +23,22 @@ QUICK_CEM = dict(pop_size=40, max_iterations=5, n_scenarios=5)
 REEVAL_SEED = 20260731
 
 
+def _json_safe(obj):
+    """Recursively convert non-finite floats to null (no Infinity/NaN literals)."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+def dump_payload(payload: dict, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_json_safe(payload), indent=2))
+
+
 def load_profile(path: Path) -> CircuitProfile:
     try:
         profile = CircuitProfile.load(str(path))
@@ -64,9 +80,11 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
     if algo == "ga":
         result = run_ga(profile, GAParams(**ga_params), rng)
         n_scenarios = ga_params.get("n_scenarios", 15)
+        n_evals_total = getattr(result, "n_evals_total", result.n_evals)
     else:
         result = run_cem(profile, CEMParams(**cem_params), rng)
         n_scenarios = cem_params.get("n_scenarios", 15)
+        n_evals_total = result.n_evals
     return {
         "circuit": circuit_name,
         "algo": algo,
@@ -77,7 +95,8 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
         "compounds": result.best_strategy.compounds,
         "pit_laps": result.best_strategy.pit_laps,
         "n_evals": result.n_evals,
-        "n_simulations": result.n_evals * n_scenarios,
+        "n_evals_total": n_evals_total,
+        "n_simulations": n_evals_total * n_scenarios,
         "history": [
             {"x": r.generation if hasattr(r, "generation") else r.iteration,
              "best": r.best_fitness, "mean": r.mean_fitness}
@@ -128,10 +147,15 @@ def compute_baselines(profile: CircuitProfile, n_scenarios: int, seed: int = REE
     Each baseline gets a fresh rng at `seed` (defaults to REEVAL_SEED), the same
     scheme `reevaluate` uses, so baselines share the identical scenario draws
     with re-evaluated results (common random numbers -> fair comparison).
+
+    Baselines that cannot be evaluated (e.g., exceed compound max_laps and thus
+    return inf) are omitted, so the payload never contains JSON `Infinity`.
     """
     out = {}
     for label, strategy in _baselines_for(profile).items():
-        out[label] = evaluate(profile, strategy, n_scenarios, np.random.default_rng(seed))
+        fitness = evaluate(profile, strategy, n_scenarios, np.random.default_rng(seed))
+        if math.isfinite(fitness):
+            out[label] = fitness
     return out
 
 
@@ -164,7 +188,12 @@ def summarize(results, metric="best_fitness"):
             mw["p_value"] = float(p)
             if p < 0.05:
                 mw["significant"] = True
-                mw["winner"] = "ga" if np.median(ga_vals) < np.median(cem_vals) else "cem"
+                g_med, c_med = np.median(ga_vals), np.median(cem_vals)
+                if g_med < c_med:
+                    mw["winner"] = "ga"
+                elif c_med < g_med:
+                    mw["winner"] = "cem"
+                # equal medians -> winner stays None (tie)
         out[circuit]["mannwhitneyu"] = mw
     return out
 
@@ -187,8 +216,7 @@ def merge_shards(shard_paths, output: Path, plot_dir, profiles_dir):
     payload = {"results": dedup, "summary": summary}
     if baselines:
         payload["baselines"] = baselines
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, indent=2))
+    dump_payload(payload, output)
     if plot_dir:
         profiles = {}
         for circuit in sorted({r["circuit"] for r in dedup}):
@@ -263,16 +291,14 @@ def main():
         payload = {"results": results, "summary": summarize(results, metric=metric)}
         if baselines:
             payload["baselines"] = baselines
-        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.output).write_text(json.dumps(payload, indent=2))
+        dump_payload(payload, Path(args.output))
         print(f"[{circuit}] checkpoint written: {len(results)} runs -> {args.output}", flush=True)
 
     summary = summarize(results, metric=metric)
     payload = {"results": results, "summary": summary}
     if baselines:
         payload["baselines"] = baselines
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.output).write_text(json.dumps(payload, indent=2))
+    dump_payload(payload, Path(args.output))
     print(f"Saved {len(results)} runs to {args.output}", flush=True)
     print(json.dumps(summary, indent=2), flush=True)
 

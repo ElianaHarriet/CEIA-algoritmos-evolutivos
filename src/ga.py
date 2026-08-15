@@ -131,11 +131,21 @@ class GAResult:
     history: List[GenerationRecord]
     n_generations: int
     n_evals: int = 0
+    n_evals_total: int = 0
 
 
 def tournament_select(fitnesses: List[float], tournament_size: int, rng: np.random.Generator) -> int:
-    """Return index of the best among tournament_size random samples."""
-    idx = rng.integers(0, len(fitnesses), size=tournament_size)
+    """Return index of the best among tournament_size random samples.
+
+    Invalid (inf) strategies are excluded from the pool when possible so a
+    degenerate solution never dominates selection.
+    """
+    if not fitnesses:
+        raise ValueError("tournament_select called with empty fitnesses")
+    finite_idx = [i for i, f in enumerate(fitnesses) if math.isfinite(f)]
+    pool = finite_idx if len(finite_idx) >= 2 else list(range(len(fitnesses)))
+    k = min(tournament_size, len(pool))
+    idx = rng.choice(pool, size=k, replace=False)
     best_i, best_f = None, math.inf
     for i in idx:
         if fitnesses[i] <= best_f:
@@ -151,15 +161,16 @@ def run_ga(profile: CircuitProfile, params: GAParams, rng: np.random.Generator) 
     history: List[GenerationRecord] = []
     best_strategy, best_fitness = None, math.inf
     n_evals = 0
+    n_evals_total = 0
 
     def fitness_of(s):
-        nonlocal n_evals
+        nonlocal n_evals, n_evals_total
+        n_evals_total += 1
         key = (tuple(s.compounds), tuple(s.pit_laps), s.initial_fuel_kg)
         if key not in cache:
             cache[key] = evaluate(profile, s, params.n_scenarios, rng, params.n_jobs)
             n_evals += 1
         return cache[key]
-
     for gen in range(params.max_generations):
         fitnesses = [fitness_of(s) for s in pop]
         finite = [f for f in fitnesses if math.isfinite(f)]
@@ -195,4 +206,4 @@ def run_ga(profile: CircuitProfile, params: GAParams, rng: np.random.Generator) 
         best_idx = int(np.argmin(fitnesses))
         best_strategy, best_fitness = pop[best_idx], float(fitnesses[best_idx])
 
-    return GAResult(best_strategy, best_fitness, history, len(history), n_evals)
+    return GAResult(best_strategy, best_fitness, history, len(history), n_evals, n_evals_total)

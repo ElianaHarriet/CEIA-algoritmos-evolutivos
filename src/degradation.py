@@ -36,6 +36,7 @@ class PooledDegradationResult:
 
 def fit_compound_degradation(laps: pd.DataFrame, compound_name: str) -> CompoundFit:
     sub = laps[laps["Compound"] == compound_name].copy()
+    sub = sub.dropna(subset=["TyreLife", "LapTime_seconds"])
     if len(sub) < 5:
         raise ValueError(f"Not enough data for compound {compound_name}: {len(sub)} laps")
 
@@ -95,6 +96,7 @@ def fit_degradation_pooled(
     initial_fuel: float = INITIAL_FUEL_DEFAULT,
 ) -> PooledDegradationResult:
     laps = laps[laps["Compound"].isin(["SOFT", "MEDIUM", "HARD"])].copy()
+    laps = laps.dropna(subset=["LapNumber", "TyreLife", "LapTime_seconds"]).copy()
 
     if len(laps) == 0:
         raise ValueError(
@@ -111,7 +113,7 @@ def fit_degradation_pooled(
     is_med = (laps["Compound"] == "MEDIUM").values.astype(float)
     is_hard = (laps["Compound"] == "HARD").values.astype(float)
     tl = laps["TyreLife"].values.astype(float)
-    ln = laps["LapNumber"].values.astype(float)
+    ln = laps["LapNumber"].values.astype(float) - 1.0
 
     cols = [
         np.ones(n),
@@ -226,6 +228,7 @@ def fit_wet_compounds(laps: pd.DataFrame) -> dict[str, CompoundFit]:
     result = {}
     for name in ["INTERMEDIATE", "WET"]:
         sub = laps[laps["Compound"] == name]
+        sub = sub.dropna(subset=["TyreLife", "LapTime_seconds"])
         n = len(sub)
         if n < 5:
             result[name] = CompoundFit(

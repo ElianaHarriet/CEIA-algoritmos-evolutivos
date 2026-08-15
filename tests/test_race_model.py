@@ -418,6 +418,57 @@ def wet_profile():
     )
 
 
+def test_weather_target_compound_prefers_exact_wet(wet_profile):
+    from src.race_model import _weather_target_compound
+    assert _weather_target_compound("wet", "SOFT", wet_profile.wet_compounds) == "WET"
+    assert _weather_target_compound("intermediate", "SOFT", wet_profile.wet_compounds) == "INTERMEDIATE"
+
+
+def test_weather_target_compound_falls_back_intermediate_when_wet_absent(wet_profile):
+    from src.race_model import _weather_target_compound
+    wet_compounds = {
+        "INTERMEDIATE": wet_profile.wet_compounds["INTERMEDIATE"],
+        "WET": CompoundParams(base_time=110.0, alpha=0.02 / 110.0, max_laps=40, n_samples=0),
+    }
+    assert _weather_target_compound("wet", "SOFT", wet_compounds) == "INTERMEDIATE"
+
+
+def test_weather_target_compound_dry_no_weather_switch(wet_profile):
+    from src.race_model import _weather_target_compound
+    assert _weather_target_compound("dry", "SOFT", wet_profile.wet_compounds) == "SOFT"
+
+
+def test_weather_pit_not_triggered_on_lap_one(wet_profile):
+    weather = ["wet"] * 40
+    strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)
+    result = simulate_race(wet_profile, strategy, weather)
+    assert result.n_pits == 1, "Pits once (lap 2), never on the opening lap"
+
+
+def test_dry_compound_slowed_by_rain_pace_factor(wet_profile):
+    weather = ["dry"] * 10 + ["wet"] * 30
+    strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)
+    result = simulate_race(wet_profile, strategy, weather, auto_weather_pits=False)
+    soft = wet_profile.compounds["SOFT"]
+    lap11 = result.laps[10]
+    base = soft.base_time * math.exp(soft.alpha * 11)
+    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5 - wet_profile.total_fuel_kg)
+    expected = base * wet_profile.weather_pace_factors["wet"] + fuel
+    assert lap11.lap_time == pytest.approx(expected, rel=1e-6)
+
+
+def test_dry_lap_not_adjusted_by_rain_pace_factor(wet_profile):
+    weather = ["dry"] * 40
+    strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)
+    result = simulate_race(wet_profile, strategy, weather, auto_weather_pits=False)
+    soft = wet_profile.compounds["SOFT"]
+    lap11 = result.laps[10]
+    base = soft.base_time * math.exp(soft.alpha * 11)
+    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5 - wet_profile.total_fuel_kg)
+    expected = base + fuel
+    assert lap11.lap_time == pytest.approx(expected, rel=1e-6)
+
+
 def test_wet_compound_weather_pit_switches_compound(wet_profile):
     weather = ["dry"] * 10 + ["wet"] * 10 + ["dry"] * 20
     strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)

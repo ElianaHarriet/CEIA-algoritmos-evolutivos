@@ -24,4 +24,6 @@ __pycache__/
 .tmp/
 
 # Generated experiment outputs
-outputs/
+outputs/*
+!outputs/experiment_standard.json
+!outputs/experiment_budgetfair.json
