@@ -1,0 +1,120 @@
+# Anomalías de datos y consideraciones metodológicas
+
+Estas notas acompañan los artefactos versionados (`data/profiles/*.json`,
+`outputs/experiment_{standard,budgetfair}.json`) y deben declararse en el informe
+para que las decisiones de modelado no sorprendan al lector.
+
+## Factores de ritmo climático sin orden monótono
+
+`weather_pace_factors` debería cumplir `dry <= intermediate <= wet` (llover = más
+lento). Tres circuitos lo violan de forma leve porque el factor se **estima de
+datos**: la muestra de vueltas en mojado con compuesto seco es chica y ruidosa.
+
+| Perfil | intermediate | wet | Nota |
+|---|---|---|---|
+| Spain | 1.03 | 1.000 | El wet quedó en el clip inferior (1.0); no hubo respaldo |
+| Belgium | 1.03 | 1.026 | Levemente por debajo de intermediate |
+| Britain | 1.03 | 1.016 | Idem |
+
+La validación de `CircuitProfile` solo clipea `[1.0, 1.5]` por estado
+(`circuit_profile.py:153`); no impone monotonía. En la simulación esto implica
+que, para esos perfiles, una carrera "wet" puede penalizar menos que una
+"intermediate". Impacto práctico bajo: los escenarios climáticos se muestrean
+con la matriz de transición y la mayoría de carreras son dry.
+
+## Perfiles con baja calidad de ajuste (degradación)
+
+El fit pooled solo usa vueltas **secas** sobre compuestos SOFT/MEDIUM/HARD.
+En circuitos con lluvia o datos FastF1 ausentes el R² es bajo:
+
+| Perfil | r_squared (SOFT) | Causa |
+|---|---|---|
+| Brazil | 0.033 | FastF1 casi no provee clima 2023 (1 fila de lluvia) y 2024 corrió wet/intermediate; HARD jamás usado (`max_laps=0`) → solo 2 compuestos secos |
+| Japan | 0.188 | Base times casi idénticos entre compuestos (fit plano) |
+| Netherlands | 0.149 | WET con `max_laps=2, n_samples=3` (dato casi nulo) |
+
+No son bugs de extracción: son artefactos del dato real. `extract_data.py` aplica
+clip (`alpha=max(0,·)`), isotónico PAV en base_times y fallback a todos los laps
+si quedan <10 secos. El informe debe presentarlos como limitaciones del dato,
+no como inconsistencia del pipeline.
+
+## Nota: heurística del clima y neutralizaciones
+
+`classify_weather` (`weather_model.py:16-17`) interpreta `TrackStatus == "4"`
+como "wet" sobre el dataset de clima; `pit_loss._is_green_lap`
+(`pit_loss.py:51-54`) trata cualquier `TrackStatus != "1"` como no-green sobre
+el dataset de vueltas. Operan sobre datasets distintos y son heurísticas
+documentadas; mantener la distinción en el informe.
+
+## Brasil sin baseline naive
+
+Brazil no tiene HARD en las ediciones elegidas (2023-24) → `dry_compounds`
+excluye compuestos con `max_laps<=0` y `_baselines_for` omite estrategias
+inviables. El JSON de resultado no lista `baselines["Brazil"]` a propósito.
+
+## Reproducción del experimento
+
+### 1. Perfiles (7 circuitos)
+
+```bash
+uv run python scripts/re-extract_profiles.py
+```
+
+Re-extrae Spain/Monza (2022-24) y Japan/Belgium/Brazil/Britain/Netherlands
+(2023-24) usando la caché local FastF1 y escribe `data/profiles/<circuit>_profile.json`.
+
+Nota: `.tmp/` está gitignored; si se borra el script puede reconstruirse con:
+
+```python
+from src.extract_data import extract_circuit_profile
+extract_circuit_profile("Spain", [2022, 2023, 2024]).save("data/profiles/spain_profile.json")
+```
+
+### 2. Experimentos (standard y budget-fair, 2 shards c/u)
+
+```bash
+# Standard — shard 1 (Spain, Monza, Japan, Belgium)
+uv run python -m src.run_comparison \
+  --circuits Spain Monza Japan Belgium \
+  --runs 30 --seed 42 --reeval-scenarios 200 --baselines \
+  --output outputs/experiment_standard_shard1.json \
+  > outputs/experiment_standard_shard1.log 2>&1 &
+
+# Standard — shard 2 (Brazil, Britain, Netherlands)
+uv run python -m src.run_comparison \
+  --circuits Brazil Britain Netherlands \
+  --runs 30 --seed 42 --reeval-scenarios 200 --baselines \
+  --output outputs/experiment_standard_shard2.json \
+  > outputs/experiment_standard_shard2.log 2>&1 &
+
+# Merge (dedupe por circuit/algo/seed)
+uv run python -m src.run_comparison \
+  --merge-shards outputs/experiment_standard_shard1.json outputs/experiment_standard_shard2.json \
+  --output outputs/experiment_standard.json --plot-dir outputs/figures_standard
+
+# budget-fair: idéntico pero añadiendo --budget-fair a los dos shards,
+# y mergeando a outputs/experiment_budgetfair.json
+```
+
+Cada shard es un checkpoint JSON rolling con resume automático por circuito/seed:
+interrumpir y relanzar no pierde trabajo. Los payloads con los 420 runs ya están
+versionados en `outputs/experiment_{standard,budgetfair}.json`.
+
+### 3. Tests
+
+```bash
+uv run pytest                    # 179 fast
+uv run pytest -m slow            # 9 slow (requieren caché FastF1)
+```
+
+## Payloads de resultado
+
+Ambos JSON tienen 420 runs (7 circuitos x 30 seeds x GA+CEM) con:
+- `reeval_fitness`: re-evaluación del best con 200 escenarios (misma seed de reeval)
+- `n_evals_total` / `n_simulations`: presupuesto real de cómputo (incluye cache hits)
+- `baselines`: naive even-split para 7 circuitos (Brazil omite por no-HARD), C.R.N.
+- summary con Mann-Whitney U y `winner` (null en empate de medianas)
+- Sin literales `Infinity`/`NaN` (`_json_safe` en `run_comparison.py`)
+
+Historial de resultados: ver `.opencode/notes/2026-08-01-experimento-final.md`
+(nota local, no versionada) y el historial de commits del repositorio.
