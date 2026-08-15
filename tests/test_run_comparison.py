@@ -115,6 +115,47 @@ def test_summarize_skips_significance_for_small_samples():
     assert s["Spain"]["mannwhitneyu"]["p_value"] is None
 
 
+def test_summarize_tie_has_no_winner():
+    from src.run_comparison import summarize
+    results = (
+        [{"circuit": "Spain", "algo": "ga", "best_fitness": 5300.0} for _ in range(30)]
+        + [{"circuit": "Spain", "algo": "cem", "best_fitness": 5300.0} for _ in range(30)]
+    )
+    mw = summarize(results)["Spain"]["mannwhitneyu"]
+    assert mw["significant"] is False or mw["winner"] is None
+
+
+def test_dump_payload_replaces_inf_with_null(tmp_path):
+    from src.run_comparison import dump_payload
+    import json
+    out = tmp_path / "p.json"
+    dump_payload({"a": float("inf"), "b": {"c": float("-inf")}, "d": [1.0, float("nan")]}, out)
+    raw = out.read_text()
+    assert "Infinity" not in raw
+    assert "NaN" not in raw
+    data = json.loads(raw)
+    assert data["a"] is None and data["b"]["c"] is None and data["d"][1] is None
+
+
+def test_compute_baselines_omits_infinite(tmp_path, synthetic_profile):
+    import numpy as np
+    from src.run_comparison import compute_baselines
+    bl = compute_baselines(synthetic_profile, n_scenarios=30)
+    assert all(np.isfinite(v) for v in bl.values())
+
+
+def test_run_once_reports_real_budget(synthetic_profile):
+    from src.run_comparison import run_once, GA_PARAMS, QUICK_GA, CEM_PARAMS, QUICK_CEM
+    ga = run_once("Synthetic", synthetic_profile, "ga", seed=1,
+                  ga_params={**GA_PARAMS, **QUICK_GA}, cem_params={})
+    cem = run_once("Synthetic", synthetic_profile, "cem", seed=1,
+                   ga_params={}, cem_params={**CEM_PARAMS, **QUICK_CEM})
+    assert ga["n_evals_total"] >= ga["n_evals"]
+    assert cem["n_evals_total"] == cem["n_evals"]
+    assert ga["n_simulations"] == ga["n_evals_total"] * QUICK_GA["n_scenarios"]
+    assert cem["n_simulations"] == cem["n_evals_total"] * QUICK_CEM["n_scenarios"]
+
+
 def test_main_e2e(tmp_path, monkeypatch, synthetic_profile):
     import json
     import sys

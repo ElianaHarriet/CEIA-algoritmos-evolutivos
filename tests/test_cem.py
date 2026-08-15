@@ -107,6 +107,30 @@ def test_run_cem_max_pits_zero_raises(synthetic_profile):
         run_cem(synthetic_profile, params, np.random.default_rng(0))
 
 
+def test_run_cem_all_inf_falls_back(synthetic_profile):
+    """When no finite fitness exists, CEM returns a valid fallback, not inf."""
+    params = CEMParams(pop_size=1, max_iterations=1, n_scenarios=5, max_pits=2)
+    result = run_cem(synthetic_profile, params, np.random.default_rng(1))
+    assert math.isfinite(result.best_fitness)
+    assert is_valid(synthetic_profile, result.best_strategy)
+
+
+def test_run_cem_raises_when_no_fallback_possible():
+    """CEM raises a controlled ValueError when no valid fallback strategy exists."""
+    from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
+    profile = CircuitProfile(
+        circuit_name="Single",
+        total_laps=66,
+        pit_loss_seconds=22.0,
+        compounds={"SOFT": CompoundParams(base_time=81.5, alpha=0.001, max_laps=40)},
+        weather_matrix=WeatherMatrix(states=["dry"], transition_probs=[[1.0]]),
+        base_lap_time_seconds=81.5,
+    )
+    params = CEMParams(pop_size=5, max_iterations=2, n_scenarios=5, max_pits=2)
+    with pytest.raises(ValueError):
+        run_cem(profile, params, np.random.default_rng(0))
+
+
 def test_run_cem_short_race_does_not_crash():
     from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
     profile = CircuitProfile(
