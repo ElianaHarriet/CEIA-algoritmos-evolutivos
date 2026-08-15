@@ -5,11 +5,13 @@ import fastf1
 from src.circuit_profile import CircuitProfile, CompoundParams, WeatherMatrix
 from src.degradation import fit_degradation_pooled, fit_wet_compounds
 from src.pit_loss import extract_pit_loss
-from src.weather_model import build_weather_transition_matrix
+from src.weather_model import build_weather_transition_matrix, classify_weather
 
 
 FUEL_EFFECT = 0.03
 INITIAL_FUEL = 110.0
+
+WEATHER_PACE_DEFAULTS = {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}
 
 CIRCUIT_ALIASES = {
     "Spa": "Belgium",
@@ -44,6 +46,39 @@ def _lap_time_to_seconds(lt) -> float:
             return float("nan")
 
 
+def _lift_weather_to_laps(laps: pd.DataFrame, weather: pd.DataFrame) -> pd.DataFrame:
+    """Attach a per-lap `weather_state` column (dry/intermediate/wet).
+
+    FastF1 weather data is sampled per lap but lacks the lap number; we align on
+    the lap's start time with the nearest preceding weather sample (backward
+    merge_asof). Missing data defaults to "dry".
+    """
+    out = laps.copy()
+    if weather is None or len(weather) == 0 or "Time" not in weather.columns:
+        out["weather_state"] = "dry"
+        return out
+    cols = ["Time"] + [c for c in ["Rainfall", "TrackStatus"] if c in weather.columns]
+    w = weather[cols].copy().sort_values("Time")
+    if "Rainfall" in w.columns:
+        w["Rainfall"] = w["Rainfall"].fillna(False).astype(bool)
+    w["weather_state"] = w.apply(classify_weather, axis=1)
+    lap_start = out[["LapNumber", "LapStartTime"]].drop_duplicates("LapNumber").sort_values("LapStartTime")
+    dropped = out["LapStartTime"].isna().any()
+    lap_start = lap_start[lap_start["LapStartTime"].notna()].copy()
+    if len(lap_start) == 0:
+        out["weather_state"] = "dry"
+        return out
+    merged = pd.merge_asof(
+        lap_start, w[["Time", "weather_state"]],
+        left_on="LapStartTime", right_on="Time", direction="backward",
+    )
+    state_by_lap = merged.dropna(subset=["weather_state"]).set_index("LapNumber")["weather_state"]
+    out["weather_state"] = out["LapNumber"].map(state_by_lap).fillna("dry")
+    if dropped:
+        out.loc[out["LapStartTime"].isna(), "weather_state"] = "dry"
+    return out
+
+
 def _load_session(year: int, circuit: str):
     circuit = resolve_circuit_name(circuit)
     session = fastf1.get_session(year, circuit, "R")
@@ -53,7 +88,35 @@ def _load_session(year: int, circuit: str):
     laps = laps[laps["LapTime_seconds"].notna()]
     if "Deleted" in laps.columns:
         laps = laps[laps["Deleted"] != True]
+    laps = _lift_weather_to_laps(laps, session.weather_data)
     return laps, session.weather_data
+
+
+def estimate_weather_pace_factors(laps: pd.DataFrame, min_samples: int = 5) -> dict[str, float]:
+    """Pace multiplier of a dry compound used under rain, estimated from data.
+
+    For each dry compound, the ratio median(lap time under state S) / median(dry)
+    is computed and aggregated (median) across compounds. Falls back to declared
+    defaults for weather states without enough rainy dry-compound samples.
+    """
+    fac = dict(WEATHER_PACE_DEFAULTS)
+    per_state: dict[str, list[float]] = {"intermediate": [], "wet": []}
+    for compound in ["SOFT", "MEDIUM", "HARD"]:
+        sub = laps[laps["Compound"] == compound]
+        dry_t = sub[sub["weather_state"] == "dry"]["LapTime_seconds"]
+        if len(dry_t) < min_samples:
+            continue
+        base = float(dry_t.median())
+        if base <= 0:
+            continue
+        for state in ["intermediate", "wet"]:
+            rainy_t = sub[sub["weather_state"] == state]["LapTime_seconds"]
+            if len(rainy_t) >= min_samples:
+                per_state[state].append(float(rainy_t.median()) / base)
+    for state in ["intermediate", "wet"]:
+        if per_state[state]:
+            fac[state] = float(np.clip(np.median(per_state[state]), 1.0, 1.5))
+    return fac
 
 
 def extract_circuit_profile(
@@ -79,6 +142,8 @@ def extract_circuit_profile(
         if col not in laps_clean.columns:
             laps_clean[col] = True if col == "IsAccurate" else "1"
     laps_clean = laps_clean[(laps_clean["IsAccurate"] == True) & (laps_clean["TrackStatus"] == "1")]
+    if "weather_state" in laps_clean.columns:
+        laps_clean = laps_clean[laps_clean["weather_state"] == "dry"]
     if len(laps_clean) < 10:
         laps_clean = laps
 
@@ -97,7 +162,6 @@ def extract_circuit_profile(
     base_lap_time = (
         pooled.intercept_centered
         + FUEL_EFFECT * INITIAL_FUEL
-        + pooled.track_evolution_per_lap
     )
 
     compounds = {}
@@ -160,6 +224,7 @@ def extract_circuit_profile(
         track_evolution_per_lap=pooled.track_evolution_per_lap,
         safety_car_probability=0.05,
         wet_compounds=wet_compounds,
+        weather_pace_factors=estimate_weather_pace_factors(laps),
     )
 
     validation_errors = profile.validate()

@@ -148,3 +148,60 @@ def test_resolve_circuit_name_alias():
     assert resolve_circuit_name("Spa") == "Belgium"
     assert resolve_circuit_name("Interlagos") == "Brazil"
     assert resolve_circuit_name("Francorchamps") == "Belgium"
+
+
+def test_lift_weather_to_laps_assigns_dry_default_when_no_weather():
+    import pandas as pd
+    from src.extract_data import _lift_weather_to_laps
+
+    laps = pd.DataFrame({
+        "LapNumber": [1, 2, 3],
+        "LapStartTime": pd.to_timedelta([0, 90, 180], unit="s"),
+        "LapTime_seconds": [80.0, 81.0, 82.0],
+    })
+    out = _lift_weather_to_laps(laps, None)
+    assert list(out["weather_state"]) == ["dry"] * 3
+
+
+def test_lift_weather_to_laps_backward_align():
+    import pandas as pd
+    from src.extract_data import _lift_weather_to_laps
+
+    laps = pd.DataFrame({
+        "LapNumber": [1, 2, 3],
+        "LapStartTime": pd.to_timedelta([0, 90, 180], unit="s"),
+    })
+    weather = pd.DataFrame({
+        "Time": pd.to_timedelta([0, 100], unit="s"),
+        "Rainfall": [False, True],
+    })
+    out = _lift_weather_to_laps(laps, weather)
+    assert list(out["weather_state"]) == ["dry", "dry", "wet"]
+
+
+def test_estimate_weather_pace_factors_from_data():
+    import pandas as pd
+    from src.extract_data import estimate_weather_pace_factors
+
+    laps = pd.DataFrame({
+        "Compound": ["SOFT"] * 12 + ["MEDIUM"] * 12,
+        "weather_state": ["dry"] * 6 + ["wet"] * 6 + ["dry"] * 6 + ["wet"] * 6,
+        "LapTime_seconds": [80.0] * 6 + [80.0 * 1.1] * 6 + [81.0] * 6 + [81.0 * 1.1] * 6,
+    })
+    fac = estimate_weather_pace_factors(laps)
+    assert fac["dry"] == 1.0
+    assert fac["wet"] == pytest.approx(1.1, abs=0.01)
+    assert fac["intermediate"] == 1.03
+
+
+def test_estimate_weather_pace_factors_falls_back_without_rain():
+    import pandas as pd
+    from src.extract_data import estimate_weather_pace_factors
+
+    laps = pd.DataFrame({
+        "Compound": ["SOFT"] * 6,
+        "weather_state": ["dry"] * 6,
+        "LapTime_seconds": [80.0] * 6,
+    })
+    fac = estimate_weather_pace_factors(laps)
+    assert fac == {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}
