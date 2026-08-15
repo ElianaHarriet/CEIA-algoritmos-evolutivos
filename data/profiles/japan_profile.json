@@ -1,25 +1,25 @@
 {
   "circuit_name": "Japan",
   "total_laps": 53,
-  "pit_loss_seconds": 22.55749999999999,
+  "pit_loss_seconds": 21.525999999999996,
   "compounds": {
     "SOFT": {
-      "base_time": 96.96945385848899,
+      "base_time": 96.93374952921063,
       "alpha": 0.0,
       "max_laps": 18.0,
       "r_squared": 0.1879138871065077,
       "n_samples": 107
     },
     "MEDIUM": {
-      "base_time": 96.96945385848899,
-      "alpha": 0.0009756385622897792,
+      "base_time": 96.93374952921063,
+      "alpha": 0.0009759979265014803,
       "max_laps": 24.0,
       "r_squared": 0.1879138871065077,
       "n_samples": 434
     },
     "HARD": {
-      "base_time": 96.96945385848899,
-      "alpha": 0.0010025594465825779,
+      "base_time": 96.93374952921063,
+      "alpha": 0.0010029287267639896,
       "max_laps": 30.0,
       "r_squared": 0.1879138871065077,
       "n_samples": 888
@@ -42,10 +42,10 @@
     ],
     "dry_ratio": 1.0
   },
-  "base_lap_time_seconds": 102.0103097545797,
+  "base_lap_time_seconds": 102.0103097545796,
   "fuel_effect_seconds_per_kg": 0.03,
   "total_fuel_kg": 110.0,
-  "track_evolution_per_lap": -0.03570432927829443,
+  "track_evolution_per_lap": -0.03570432927830014,
   "safety_car_probability": 0.05,
   "wet_compounds": {
     "INTERMEDIATE": {
@@ -62,5 +62,10 @@
       "r_squared": 0.0,
       "n_samples": 0
     }
+  },
+  "weather_pace_factors": {
+    "dry": 1.0,
+    "intermediate": 1.03,
+    "wet": 1.06
   }
 }

@@ -1,28 +1,28 @@
 {
   "circuit_name": "Netherlands",
   "total_laps": 72,
-  "pit_loss_seconds": 21.42000000000001,
+  "pit_loss_seconds": 15.889999999999972,
   "compounds": {
     "SOFT": {
-      "base_time": 76.04161851800005,
+      "base_time": 74.98771855541709,
       "alpha": 0.0,
       "max_laps": 49.0,
-      "r_squared": 0.20550646094617575,
-      "n_samples": 706
+      "r_squared": 0.14944461035298873,
+      "n_samples": 642
     },
     "MEDIUM": {
-      "base_time": 76.04161851800005,
-      "alpha": 0.0011664518078061757,
+      "base_time": 74.98771855541709,
+      "alpha": 0.000810386697401616,
       "max_laps": 32.0,
-      "r_squared": 0.20550646094617575,
-      "n_samples": 627
+      "r_squared": 0.14944461035298873,
+      "n_samples": 620
     },
     "HARD": {
-      "base_time": 76.04161851800005,
-      "alpha": 0.001257076222562379,
+      "base_time": 74.98771855541709,
+      "alpha": 0.0009558616986569836,
       "max_laps": 57.0,
-      "r_squared": 0.20550646094617575,
-      "n_samples": 815
+      "r_squared": 0.14944461035298873,
+      "n_samples": 814
     }
   },
   "weather_matrix": {
@@ -42,10 +42,10 @@
     ],
     "dry_ratio": 0.8674033149171271
   },
-  "base_lap_time_seconds": 81.76546880015323,
+  "base_lap_time_seconds": 79.49383605836638,
   "fuel_effect_seconds_per_kg": 0.03,
   "total_fuel_kg": 110.0,
-  "track_evolution_per_lap": -0.057415136331666866,
+  "track_evolution_per_lap": -0.030349651095362015,
   "safety_car_probability": 0.05,
   "wet_compounds": {
     "INTERMEDIATE": {
@@ -62,5 +62,10 @@
       "r_squared": 0.0,
       "n_samples": 3
     }
+  },
+  "weather_pace_factors": {
+    "dry": 1.0,
+    "intermediate": 1.03,
+    "wet": 1.209096522836615
   }
 }
