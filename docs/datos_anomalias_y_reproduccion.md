@@ -4,34 +4,33 @@ Estas notas acompañan los artefactos versionados (`data/profiles/*.json`,
 `outputs/experiment_{standard,budgetfair}.json`) y deben declararse en el informe
 para que las decisiones de modelado no sorprendan al lector.
 
-## Factores de ritmo climático sin orden monótono
+## Factores de ritmo climático: monotonía impuesta
 
-`weather_pace_factors` debería cumplir `dry <= intermediate <= wet` (llover = más
-lento). Tres circuitos lo violan de forma leve porque el factor se **estima de
-datos**: la muestra de vueltas en mojado con compuesto seco es chica y ruidosa.
+`weather_pace_factors` cumple `dry <= intermediate <= wet` (llover = más lento).
+La estimación por estado es ruidosa en muestras chicas de mojado, así que
+`estimate_weather_pace_factors` (`extract_data.py:95`) clipea `[1.0, 1.5]` por
+estado y **luego impone monotonía** (`wet = max(wet, intermediate)`). La
+validación de `CircuitProfile` (`circuit_profile.py:150`) rechaza perfiles no
+monótonos, y la simulación (con `auto_weather_pits=False`) verifica por test que
+una carrera 100% wet/intermediate nunca es más rápida que 100% dry.
 
-| Perfil | intermediate | wet | Nota |
-|---|---|---|---|
-| Spain | 1.03 | 1.000 | El wet quedó en el clip inferior (1.0); no hubo respaldo |
-| Belgium | 1.03 | 1.026 | Levemente por debajo de intermediate |
-| Britain | 1.03 | 1.016 | Idem |
-
-La validación de `CircuitProfile` solo clipea `[1.0, 1.5]` por estado
-(`circuit_profile.py:153`); no impone monotonía. En la simulación esto implica
-que, para esos perfiles, una carrera "wet" puede penalizar menos que una
-"intermediate". Impacto práctico bajo: los escenarios climáticos se muestrean
-con la matriz de transición y la mayoría de carreras son dry.
+Un efecto colateral honesto: tras imponer monotonía, Spain/Belgium/Britain
+(estimaciones wet crudas 1.000/1.026/1.016) quedan en `wet = 1.03`, es decir, el
+respaldo captura la incertidumbre de una muestra pequeña.
 
 ## Perfiles con baja calidad de ajuste (degradación)
 
 El fit pooled solo usa vueltas **secas** sobre compuestos SOFT/MEDIUM/HARD.
-En circuitos con lluvia o datos FastF1 ausentes el R² es bajo:
+En circuitos con lluvia o datos FastF1 ausentes el R² es bajo. Cada perfil
+versionado expone además el **R² out-of-sample** (`r_squared_oos`), calculado por
+5-fold CV estratificado en driver (los dummies de piloto de la validación nunca
+se ven en entrenamiento):
 
-| Perfil | r_squared (SOFT) | Causa |
-|---|---|---|
-| Brazil | 0.033 | FastF1 casi no provee clima 2023 (1 fila de lluvia) y 2024 corrió wet/intermediate; HARD jamás usado (`max_laps=0`) → solo 2 compuestos secos |
-| Japan | 0.188 | Base times casi idénticos entre compuestos (fit plano) |
-| Netherlands | 0.149 | WET con `max_laps=2, n_samples=3` (dato casi nulo) |
+| Perfil | r_squared (SOFT) | r_squared_oos | Causa |
+|---|---|---|---|
+| Brazil | 0.033 | 0.10 | FastF1 casi no provee clima 2023 (1 fila de lluvia) y 2024 corrió wet/intermediate; HARD jamás usado (`max_laps=0`) → solo 2 compuestos secos |
+| Japan | 0.188 | 0.16 | Base times casi idénticos entre compuestos (fit plano) |
+| Netherlands | 0.149 | 0.17 | WET con `max_laps=2, n_samples=3` (dato casi nulo) |
 
 No son bugs de extracción: son artefactos del dato real. `extract_data.py` aplica
 clip (`alpha=max(0,·)`), isotónico PAV en base_times y fallback a todos los laps
@@ -40,11 +39,19 @@ no como inconsistencia del pipeline.
 
 ## Nota: heurística del clima y neutralizaciones
 
-`classify_weather` (`weather_model.py:16-17`) interpreta `TrackStatus == "4"`
-como "wet" sobre el dataset de clima; `pit_loss._is_green_lap`
-(`pit_loss.py:51-54`) trata cualquier `TrackStatus != "1"` como no-green sobre
-el dataset de vueltas. Operan sobre datasets distintos y son heurísticas
-documentadas; mantener la distinción en el informe.
+`classify_weather` (`weather_model.py`) reduce el clima a **dos estados**:
+`"wet"` si `Rainfall` es `true`, si no `"dry"`. No existe el estado
+"intermediate" en los datos FastF1 de clima: la columna `TrackStatus` no existe
+en `weather_data` (sus códigos son "1"=clear, "2"=yellow, "4"=Safety Car,
+"5"=red flag, "6"=VSC, ninguno describe lluvia). La rama histórica que mapeaba
+`TrackStatus=="4"` a "wet" era un error de semántica y fue eliminada; el factor
+de pace "intermediate: 1.03" permanece como respaldo en
+`WEATHER_PACE_DEFAULTS` pero ya no se produce desde datos.
+
+Por su lado, `pit_loss._is_green_lap` (`pit_loss.py:51-54`) trata cualquier
+`TrackStatus != "1"` como no-green sobre el dataset de **vueltas** (donde sí hay
+`TrackStatus`, con la semántica real "4"=Safety Car). Operan sobre datasets
+distintos y son heurísticas documentadas; mantener la distinción en el informe.
 
 ## Brasil sin baseline naive
 
@@ -103,7 +110,7 @@ versionados en `outputs/experiment_{standard,budgetfair}.json`.
 ### 3. Tests
 
 ```bash
-uv run pytest                    # 179 fast
+uv run pytest                    # 184 fast
 uv run pytest -m slow            # 9 slow (requieren caché FastF1)
 ```
 
@@ -111,9 +118,16 @@ uv run pytest -m slow            # 9 slow (requieren caché FastF1)
 
 Ambos JSON tienen 420 runs (7 circuitos x 30 seeds x GA+CEM) con:
 - `reeval_fitness`: re-evaluación del best con 200 escenarios (misma seed de reeval)
-- `n_evals_total` / `n_simulations`: presupuesto real de cómputo (incluye cache hits)
+- `n_evals_total`: cómputo acumulado (evaluaciones + cache hits del lazily-cached build)
+- `n_simulations`: 0 = deprecated; ver `n_simulations_real` abajo
+- `n_simulations_real = n_evals * n_scenarios`: **presupuesto real de carreras
+  simuladas**, y `cache_hits = n_evals_total - n_evals` para transparentar cuánto
+  del contador era caché: GA y CEM comparten árbol de build de estrategias, así
+  que `n_evals_total` NO iguala el presupuesto real por algoritmo
 - `baselines`: naive even-split para 7 circuitos (Brazil omite por no-HARD), C.R.N.
-- summary con Mann-Whitney U y `winner` (null en empate de medianas)
+- summary con **Mann-Whitney U, Wilcoxon signed-rank pareado por seed** y tamaño
+  de efecto (`wilcoxon.statistic/p_value/significant/winner` +
+  `effect_size.mean_rel_diff/median_rel_diff/n_pairs`)
 - Sin literales `Infinity`/`NaN` (`_json_safe` en `run_comparison.py`)
 
 Historial de resultados: ver `.opencode/notes/2026-08-01-experimento-final.md`

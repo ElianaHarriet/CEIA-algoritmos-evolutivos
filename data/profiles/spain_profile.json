@@ -66,6 +66,7 @@
   "weather_pace_factors": {
     "dry": 1.0,
     "intermediate": 1.03,
-    "wet": 1.0
-  }
+    "wet": 1.03
+  },
+  "r_squared_oos": 0.8712231833292713
 }
