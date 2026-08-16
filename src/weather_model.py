@@ -3,21 +3,21 @@ import pandas as pd
 from src.circuit_profile import WeatherMatrix
 
 
-def classify_weather(row):
+def classify_weather(row) -> str:
+    """Classify a weather sample as dry / intermediate / wet.
+
+    FastF1 weather data carries only a boolean `Rainfall` per sample (no
+    TrackStatus column), so a binary dry/wet split is the honest mapping:
+    any rainfall -> "wet", none -> "dry". The intermediate/lap-specific
+    nuance (rain intensity, status flags) is not recoverable from the data
+    and is out of scope of the weather transition model.
+
+    A previously used branch mapped TrackStatus "4" to "wet"; that is
+    misleading on two counts: FastF1's weather frame has no TrackStatus,
+    and in the lap frames code "4" means Safety Car, not standing water.
+    """
     rainfall = row.get("Rainfall", False)
-    track_status = row.get("TrackStatus", None)
-
-    if not rainfall:
-        return "dry"
-
-    if track_status is not None:
-        status_str = str(track_status).strip()
-        if status_str == "4":
-            return "wet"
-        else:
-            return "intermediate"
-
-    return "wet"
+    return "wet" if rainfall else "dry"
 
 
 def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix:
@@ -28,19 +28,14 @@ def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix
             dry_ratio=0.95,
         )
 
-    has_track_status = "TrackStatus" in weather_data.columns
-    if has_track_status:
-        unique_states = ["dry", "intermediate", "wet"]
-    else:
-        unique_states = ["dry", "wet"]
-
     states = weather_data.apply(classify_weather, axis=1)
-    n = len(unique_states)
+    n = 2
     transition_counts = np.zeros((n, n), dtype=float)
+    state_index = {"dry": 0, "wet": 1}
 
     for i in range(len(states) - 1):
-        s0 = unique_states.index(states.iloc[i])
-        s1 = unique_states.index(states.iloc[i + 1])
+        s0 = state_index[states.iloc[i]]
+        s1 = state_index[states.iloc[i + 1]]
         transition_counts[s0, s1] += 1
 
     transition_probs = []
@@ -55,7 +50,7 @@ def build_weather_transition_matrix(weather_data: pd.DataFrame) -> WeatherMatrix
 
     dry_ratio = float((states == "dry").mean())
     return WeatherMatrix(
-        states=unique_states,
+        states=["dry", "wet"],
         transition_probs=transition_probs,
         dry_ratio=dry_ratio,
     )
