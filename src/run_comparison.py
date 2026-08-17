@@ -97,6 +97,8 @@ def run_once(circuit_name, profile, algo, seed, ga_params, cem_params):
         "n_evals": result.n_evals,
         "n_evals_total": n_evals_total,
         "n_simulations": n_evals_total * n_scenarios,
+        "n_simulations_real": result.n_evals * n_scenarios,
+        "cache_hits": max(0, n_evals_total - result.n_evals),
         "history": [
             {"x": r.generation if hasattr(r, "generation") else r.iteration,
              "best": r.best_fitness, "mean": r.mean_fitness}
@@ -195,6 +197,43 @@ def summarize(results, metric="best_fitness"):
                     mw["winner"] = "cem"
                 # equal medians -> winner stays None (tie)
         out[circuit]["mannwhitneyu"] = mw
+
+        # Paired test + effect size: re-evaluated results are paired by seed
+        # (both algos run the same fixed scenario draws), so a signed-rank test
+        # exploits the pairing and the effect size reports the practical gap.
+        paired = []
+        ga_by_seed = {r["seed"]: r[metric] for r in results
+                      if r["circuit"] == circuit and r["algo"] == "ga"
+                      and "seed" in r and math.isfinite(r[metric])}
+        cem_by_seed = {r["seed"]: r[metric] for r in results
+                       if r["circuit"] == circuit and r["algo"] == "cem"
+                       and "seed" in r and math.isfinite(r[metric])}
+        for seed in sorted(set(ga_by_seed) & set(cem_by_seed)):
+            paired.append((ga_by_seed[seed], cem_by_seed[seed]))
+        w = {"statistic": None, "p_value": None, "significant": False, "winner": None}
+        effect = {"mean_rel_diff": None, "median_rel_diff": None, "n_pairs": len(paired)}
+        if len(paired) >= 3:
+            from scipy.stats import wilcoxon
+            diffs = [g - c for g, c in paired]
+            try:
+                stat, p = wilcoxon(diffs, alternative="two-sided")
+            except ValueError:
+                stat, p = None, None
+            w["statistic"] = float(stat) if stat is not None else None
+            w["p_value"] = float(p) if p is not None else None
+            if p is not None and p < 0.05:
+                w["significant"] = True
+                g_med, c_med = np.median([g for g, _ in paired]), np.median([c for _, c in paired])
+                if g_med < c_med:
+                    w["winner"] = "ga"
+                elif c_med < g_med:
+                    w["winner"] = "cem"
+            c_med = np.median([c for _, c in paired]) if paired else None
+            if c_med and c_med > 0:
+                effect["mean_rel_diff"] = float(np.mean(diffs) / c_med)
+                effect["median_rel_diff"] = float(np.median(diffs) / c_med)
+        out[circuit]["wilcoxon"] = w
+        out[circuit]["effect_size"] = effect
     return out
 
 

@@ -118,11 +118,32 @@ def test_summarize_skips_significance_for_small_samples():
 def test_summarize_tie_has_no_winner():
     from src.run_comparison import summarize
     results = (
-        [{"circuit": "Spain", "algo": "ga", "best_fitness": 5300.0} for _ in range(30)]
-        + [{"circuit": "Spain", "algo": "cem", "best_fitness": 5300.0} for _ in range(30)]
+        [{"circuit": "Spain", "algo": "ga", "best_fitness": 5300.0, "seed": i} for i in range(30)]
+        + [{"circuit": "Spain", "algo": "cem", "best_fitness": 5300.0, "seed": i} for i in range(30)]
     )
     mw = summarize(results)["Spain"]["mannwhitneyu"]
+    wx = summarize(results)["Spain"]["wilcoxon"]
     assert mw["significant"] is False or mw["winner"] is None
+    assert wx["winner"] is None or wx["significant"] is False
+
+
+def test_summarize_wilcoxon_paired_and_effect_size():
+    from src.run_comparison import summarize
+    # Same seeds, CEM consistently slower is expressed as positive GA-CEM diffs;
+    # here CEM is faster so diffs are negative and the winner is CEM.
+    results = []
+    for i in range(30):
+        results.append({"circuit": "Spain", "algo": "ga", "reeval_fitness": 5200.0, "seed": i})
+        results.append({"circuit": "Spain", "algo": "cem", "reeval_fitness": 5100.0, "seed": i})
+    s = summarize(results, metric="reeval_fitness")
+    wx = s["Spain"]["wilcoxon"]
+    assert wx["significant"] is True
+    assert wx["winner"] == "cem"
+    assert wx["p_value"] < 0.05
+    eff = s["Spain"]["effect_size"]
+    assert eff["n_pairs"] == 30
+    assert eff["mean_rel_diff"] == pytest.approx(100.0 / 5100.0, abs=1e-9)
+    assert eff["median_rel_diff"] == pytest.approx(100.0 / 5100.0, abs=1e-9)
 
 
 def test_dump_payload_replaces_inf_with_null(tmp_path):

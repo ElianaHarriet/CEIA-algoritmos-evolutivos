@@ -203,7 +203,7 @@ def test_simulate_race_first_lap_time(spain_profile):
     expected = (
         cpd.base_time * math.exp(cpd.alpha * 1)
         + spain_profile.track_evolution_per_lap * 0
-        + spain_profile.fuel_effect_seconds_per_kg * (110.0 - 110.0)
+        + spain_profile.fuel_effect_seconds_per_kg * 110.0
     )
     assert abs(lap1.lap_time - expected) < 1e-4
 
@@ -452,7 +452,7 @@ def test_dry_compound_slowed_by_rain_pace_factor(wet_profile):
     soft = wet_profile.compounds["SOFT"]
     lap11 = result.laps[10]
     base = soft.base_time * math.exp(soft.alpha * 11)
-    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5 - wet_profile.total_fuel_kg)
+    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5)
     expected = base * wet_profile.weather_pace_factors["wet"] + fuel
     assert lap11.lap_time == pytest.approx(expected, rel=1e-6)
 
@@ -464,7 +464,7 @@ def test_dry_lap_not_adjusted_by_rain_pace_factor(wet_profile):
     soft = wet_profile.compounds["SOFT"]
     lap11 = result.laps[10]
     base = soft.base_time * math.exp(soft.alpha * 11)
-    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5 - wet_profile.total_fuel_kg)
+    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 27.5)
     expected = base + fuel
     assert lap11.lap_time == pytest.approx(expected, rel=1e-6)
 
@@ -487,7 +487,10 @@ def test_wet_compound_weather_pit_switches_compound(wet_profile):
         elif lap <= 20:
             assert rec.compound == "WET", f"Lap {lap}: expected WET, got {rec.compound}"
         elif lap <= 21:
-            pass
+            # Return-to-dry pit: lap 21 still races on WET but is a pit lap (the
+            # dry compound is mounted at the end of the lap, in effect for lap 22).
+            assert rec.is_pit_lap, f"Lap {lap}: expected pit lap returning to dry"
+            assert rec.compound == "WET", f"Lap {lap}: pit lap should still be on WET before the switch"
         else:
             assert rec.compound == "SOFT", f"Lap {lap}: expected SOFT, got {rec.compound}"
 
@@ -500,7 +503,9 @@ def test_wet_compound_lap_time_uses_wet_delta(wet_profile):
     lap7 = result.laps[6]
     assert lap7.compound == "WET"
     assert lap7.tyre_life == 1
-    assert lap7.lap_time == pytest.approx(109.525, abs=0.001)
+    fuel = wet_profile.fuel_effect_seconds_per_kg * (110.0 - 6 * wet_profile.total_fuel_kg / 40)
+    expected = 110.0 * math.exp(0.02 / 110.0) + fuel
+    assert lap7.lap_time == pytest.approx(expected, abs=0.001)
 
 
 def test_wet_compound_auto_pits_false(wet_profile):
@@ -511,6 +516,24 @@ def test_wet_compound_auto_pits_false(wet_profile):
     assert result.n_pits == 0
     for rec in result.laps:
         assert rec.compound == "SOFT"
+
+
+def test_rain_never_faster_than_dry(wet_profile):
+    # The pace factor for rain must always slow the car down. A full-design race
+    # run every lap on the same dry compound must be slower under weather than dry.
+    strategy = PitStrategy(compounds=["SOFT"], pit_laps=[], initial_fuel_kg=110.0)
+    dry = simulate_race(wet_profile, strategy, ["dry"] * 40, auto_weather_pits=False)
+    wet = simulate_race(wet_profile, strategy, ["wet"] * 40, auto_weather_pits=False)
+    inter = simulate_race(wet_profile, strategy, ["intermediate"] * 40, auto_weather_pits=False)
+
+    assert wet.total_time > dry.total_time
+    assert inter.total_time > dry.total_time
+    assert wet.total_time > inter.total_time
+
+
+def test_weather_pace_factors_monotone(wet_profile):
+    f = wet_profile.weather_pace_factors
+    assert f["dry"] <= f["intermediate"] <= f["wet"]
 
 
 def test_wet_compound_intermediate_switch(wet_profile):

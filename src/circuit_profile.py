@@ -53,6 +53,7 @@ class CircuitProfile:
     weather_pace_factors: Dict[str, float] = field(
         default_factory=lambda: {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}
     )
+    r_squared_oos: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -68,6 +69,7 @@ class CircuitProfile:
             "safety_car_probability": self.safety_car_probability,
             "wet_compounds": {k: v.to_dict() for k, v in self.wet_compounds.items()},
             "weather_pace_factors": dict(self.weather_pace_factors),
+            "r_squared_oos": self.r_squared_oos,
         }
 
     @classmethod
@@ -85,6 +87,7 @@ class CircuitProfile:
             safety_car_probability=data.get("safety_car_probability", 0.05),
             wet_compounds={k: CompoundParams.from_dict(v) for k, v in data.get("wet_compounds", {}).items()},
             weather_pace_factors=data.get("weather_pace_factors", {"dry": 1.0, "intermediate": 1.03, "wet": 1.06}),
+            r_squared_oos=data.get("r_squared_oos"),
         )
 
     def save(self, path: str) -> None:
@@ -152,4 +155,13 @@ class CircuitProfile:
                 errors.append(f"weather_pace_factors has invalid state '{state}'")
             if not (1.0 <= factor <= 1.5):
                 errors.append(f"weather_pace_factors['{state}']={factor} out of range [1.0, 1.5]")
+        factors = self.weather_pace_factors
+        if not (
+            factors.get("dry", 1.0)
+            <= factors.get("intermediate", 1.03)
+            <= factors.get("wet", 1.06)
+        ):
+            errors.append(
+                f"weather_pace_factors not monotone (dry < intermediate < wet): {factors}"
+            )
         return errors

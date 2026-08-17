@@ -261,7 +261,7 @@ def simulate_race(
         lap_time = (
             base
             + track_evol * (lap_num - 1)
-            + fuel_effect * (fuel_before - profile.total_fuel_kg)
+            + fuel_effect * fuel_before
         )
         if pit_this_lap:
             lap_time += pit_loss

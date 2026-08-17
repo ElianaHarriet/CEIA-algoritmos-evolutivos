@@ -1,7 +1,7 @@
 [project]
 name = "ceia-algoritmos-evolutivos"
 version = "0.1.0"
-description = "Add your description here"
+description = "Optimización evolutiva de estrategias de carrera de F1 (GA vs CEM)"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

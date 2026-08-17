@@ -440,3 +440,28 @@ def test_fit_wet_compounds_zero_samples():
     assert result["INTERMEDIATE"].n_samples == 0
     assert result["INTERMEDIATE"].max_laps == 0.0
     assert result["WET"].n_samples == 0
+
+
+def test_pooled_reports_out_of_sample_r_squared():
+    """Pooled fit exposes an honest CV R² on unseen drivers."""
+    df = _gen_year_laps(80.0, {"A": 0.2, "B": -0.2, "C": 0.1, "D": -0.1, "E": 0.15},
+                        [(1, 24, "SOFT"), (25, 48, "MEDIUM"), (49, 66, "HARD")],
+                        {"SOFT": 0.08, "MEDIUM": 0.05, "HARD": 0.03})
+    for d in ["F", "G", "H", "I", "J"]:
+        df2 = _gen_year_laps(80.0, {d: 0.0},
+                             [(1, 22, "MEDIUM"), (23, 44, "SOFT"), (45, 66, "HARD")],
+                             {"SOFT": 0.08, "MEDIUM": 0.05, "HARD": 0.03}, seed=42 + df["Driver"].nunique())
+        df = pd.concat([df, df2], ignore_index=True)
+    result = fit_degradation_pooled(df)
+    assert result.r_squared > 0.5
+    assert result.r_squared_oos is not None
+    assert 0.0 < result.r_squared_oos <= result.r_squared
+
+
+def test_pooled_r_squared_oos_none_on_tiny_sample():
+    """CV returns None when fewer drivers than folds."""
+    df = _gen_year_laps(80.0, {"A": 0.0, "B": 0.0},
+                        [(1, 33, "SOFT"), (34, 66, "MEDIUM")],
+                        {"SOFT": 0.08, "MEDIUM": 0.05, "HARD": 0.03})
+    result = fit_degradation_pooled(df)
+    assert result.r_squared_oos is None

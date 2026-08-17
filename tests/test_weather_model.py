@@ -36,32 +36,35 @@ def test_build_weather_transition_matrix_transitions():
     assert abs(sum(result.transition_probs[1]) - 1.0) < 1e-6
 
 
-def test_build_weather_3state_from_trackstatus():
+def test_build_weather_transitions_only_dry_wet():
+    """FastF1 weather has no TrackStatus: only dry/wet states are produced.
+
+    Rainfall is the only signal available, so any rainy sample maps to "wet"
+    (there is no intermediate state recoverable from the data).
+    """
     weather = pd.DataFrame({
         "Rainfall": [False, False, True, True, True, False],
         "TrackStatus": ["1", "1", "2", "4", "4", "1"],
     })
     result = build_weather_transition_matrix(weather)
 
-    assert result.states == ["dry", "intermediate", "wet"]
+    assert result.states == ["dry", "wet"]
     assert result.dry_ratio == 0.5
 
-    dry_i, int_i, wet_i = 0, 1, 2
+    dry_i, wet_i = 0, 1
     assert result.transition_probs[dry_i][dry_i] == 0.5
-    assert result.transition_probs[dry_i][int_i] == 0.5
-    assert result.transition_probs[dry_i][wet_i] == 0.0
-    assert result.transition_probs[int_i][wet_i] == 1.0
-    assert result.transition_probs[wet_i][wet_i] == 0.5
-    assert result.transition_probs[wet_i][dry_i] == 0.5
+    assert result.transition_probs[dry_i][wet_i] == 0.5
+    assert abs(result.transition_probs[wet_i][wet_i] - 2.0 / 3.0) < 1e-6
+    assert abs(result.transition_probs[wet_i][dry_i] - 1.0 / 3.0) < 1e-6
 
 
-def test_build_weather_3state_dry_ratio():
+def test_build_weather_dry_ratio_from_rainfall_only():
     weather = pd.DataFrame({
         "Rainfall": [False] * 80 + [True] * 20,
         "TrackStatus": ["1"] * 80 + ["4"] * 20,
     })
     result = build_weather_transition_matrix(weather)
-    assert result.states == ["dry", "intermediate", "wet"]
+    assert result.states == ["dry", "wet"]
     assert abs(result.dry_ratio - 0.8) < 0.01
 
 

@@ -116,6 +116,11 @@ def estimate_weather_pace_factors(laps: pd.DataFrame, min_samples: int = 5) -> d
     for state in ["intermediate", "wet"]:
         if per_state[state]:
             fac[state] = float(np.clip(np.median(per_state[state]), 1.0, 1.5))
+    # Enforce physical monotonicity dry <= intermediate <= wet. The rough per-state
+    # ratio can land wet < intermediate on noisy samples (e.g. few rainy laps), which
+    # would let a "wet" race be faster than an "intermediate" one.
+    fac["wet"] = max(fac["wet"], fac["intermediate"])
+    fac["intermediate"] = max(fac["intermediate"], fac["dry"])
     return fac
 
 
@@ -225,6 +230,7 @@ def extract_circuit_profile(
         safety_car_probability=0.05,
         wet_compounds=wet_compounds,
         weather_pace_factors=estimate_weather_pace_factors(laps),
+        r_squared_oos=pooled.r_squared_oos,
     )
 
     validation_errors = profile.validate()
