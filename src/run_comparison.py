@@ -327,6 +327,11 @@ def main():
         if args.baselines and circuit not in baselines:
             base_budget = args.reeval_scenarios or cem_params["n_scenarios"]
             baselines[circuit] = compute_baselines(profile, base_budget)
+        # BUG FIX (2026-08-20): Previously summarize() was called BEFORE dump_payload().
+        # If summarize crashed (e.g., scipy import error), the entire circuit's runs
+        # were lost because no checkpoint was written. Now we write the checkpoint
+        # with results+baselines FIRST, then attempt summarize and update the file.
+        # This guarantees expensive GA/CEM runs are preserved even if summarize fails.
         payload = {"results": results}
         if baselines:
             payload["baselines"] = baselines
