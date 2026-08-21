@@ -1,7 +1,7 @@
 {
   "circuit_name": "Britain",
   "total_laps": 52,
-  "pit_loss_seconds": 20.476,
+  "pit_loss_seconds": 32.25500000000002,
   "compounds": {
     "SOFT": {
       "base_time": 89.81912488864519,

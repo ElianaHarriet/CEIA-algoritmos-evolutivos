@@ -136,7 +136,7 @@ def _baselines_for(profile: CircuitProfile) -> dict[str, PitStrategy]:
     candidates = {
         "even_2stop_SMH": PitStrategy(["SOFT", "MEDIUM", "HARD"], [third, two_third], profile.total_fuel_kg),
         "even_2stop_HHM": PitStrategy(["HARD", "HARD", "MEDIUM"], [third, two_third], profile.total_fuel_kg),
-        "even_2stop_HM": PitStrategy(["HARD", "MEDIUM"], [half], profile.total_fuel_kg),
+        "even_1stop_HM": PitStrategy(["HARD", "MEDIUM"], [half], profile.total_fuel_kg),
         "even_3stop_SMHS": PitStrategy(["SOFT", "MEDIUM", "HARD", "SOFT"], [quarter, half, 3 * quarter], profile.total_fuel_kg),
     }
     usable = set(dry_compounds(profile))
@@ -327,11 +327,21 @@ def main():
         if args.baselines and circuit not in baselines:
             base_budget = args.reeval_scenarios or cem_params["n_scenarios"]
             baselines[circuit] = compute_baselines(profile, base_budget)
-        payload = {"results": results, "summary": summarize(results, metric=metric)}
+        # BUG FIX (2026-08-20): Previously summarize() was called BEFORE dump_payload().
+        # If summarize crashed (e.g., scipy import error), the entire circuit's runs
+        # were lost because no checkpoint was written. Now we write the checkpoint
+        # with results+baselines FIRST, then attempt summarize and update the file.
+        # This guarantees expensive GA/CEM runs are preserved even if summarize fails.
+        payload = {"results": results}
         if baselines:
             payload["baselines"] = baselines
         dump_payload(payload, Path(args.output))
         print(f"[{circuit}] checkpoint written: {len(results)} runs -> {args.output}", flush=True)
+        try:
+            payload["summary"] = summarize(results, metric=metric)
+            dump_payload(payload, Path(args.output))
+        except Exception as e:
+            print(f"[{circuit}] warning: summarize failed: {e}", flush=True)
 
     summary = summarize(results, metric=metric)
     payload = {"results": results, "summary": summary}

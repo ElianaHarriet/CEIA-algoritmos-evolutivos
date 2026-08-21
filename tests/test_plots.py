@@ -1,4 +1,4 @@
-from src.plots import plot_convergence, plot_boxplots, plot_optimal_strategy, plot_lap_times, COMPOUND_COLORS, _results_metric
+from src.plots import plot_convergence, plot_boxplots, plot_convergence_comparison, plot_optimal_strategy, plot_lap_times, COMPOUND_COLORS, _results_metric
 from src.strategy_utils import make_strategy
 
 
@@ -31,6 +31,14 @@ def test_plot_convergence_writes_file(tmp_path):
     history = [{"x": i, "best": 5400 - i, "mean": 5500 - i} for i in range(5)]
     out = tmp_path / "conv.png"
     plot_convergence(history, out)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_plot_convergence_comparison_writes_file(tmp_path):
+    hist_ga = [{"x": i, "best": 5400 - i, "mean": 5500 - i} for i in range(5)]
+    hist_cem = [{"x": i, "best": 5390 - i, "mean": 5500 - i} for i in range(5)]
+    out = tmp_path / "both.png"
+    plot_convergence_comparison(hist_ga, hist_cem, out, "Spain")
     assert out.exists() and out.stat().st_size > 0
 
 

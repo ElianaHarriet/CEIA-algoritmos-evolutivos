@@ -61,6 +61,18 @@ def test_compute_baselines_uses_reeval_seed(synthetic_profile):
     assert abs(bl["even_2stop_HHM"] - reeval) < 1e-9
 
 
+def test_baseline_labels_match_n_stops(synthetic_profile):
+    from src.run_comparison import _baselines_for
+    bl = _baselines_for(synthetic_profile)
+    for label, strat in bl.items():
+        n_stops = len(strat.pit_laps)
+        # "even_Nstop_X" must reflect the number of pit stops, not the number
+        # of compounds (a 2-compound strategy is a 1-stop strategy).
+        assert label.split("_")[1] == f"{n_stops}stop", f"{label} has {n_stops} stops"
+    assert "even_1stop_HM" in bl
+    assert "even_2stop_HM" not in bl
+
+
 def test_load_profile_missing_file_raises_value_error(tmp_path):
     from src.run_comparison import load_profile
     import pytest
