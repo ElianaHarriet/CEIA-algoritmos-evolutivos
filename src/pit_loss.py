@@ -3,6 +3,22 @@ import pandas as pd
 
 MAX_PIT_PENALTY = 120.0
 
+# BUG FIX (2026-08-15): Cross-year lap contamination.
+# When concatenating multi-year laps (e.g., 2023+2024 Spa), the original
+# code searched for the next lap (LapNumber + 1) across ALL years of the
+# driver. This could grab the out-lap from a DIFFERENT SEASON, corrupting
+# the pit loss calculation (and SC/red-flag checks). Now we filter by
+# `pit_row["year"]` before searching (line 72).
+#
+# BUG FIX (2026-08-15): Red-flag threshold too tight on slow circuits.
+# The original check `elapsed > MAX_PIT_PENALTY` (120s) compared the
+# lap-start timestamp delta (in-lap start → out-lap start), which on
+# slow circuits (Spa, Silverstone, Interlagos...) naturally exceeds 120s
+# because the out-lap includes a full racing lap + pit lane. This caused
+# 70/73 valid stops at Spa 2023-24 to be discarded. Fix: raised threshold
+# to `MAX_PIT_PENALTY * 3` (360s) so only true red-flag gaps (>5 min)
+# are filtered. See `_is_red_flag_pit` lines 30-33.
+
 
 def _is_red_flag_pit(pit_row, next_lap) -> bool:
     out_lap = next_lap.iloc[0] if len(next_lap) > 0 else None
@@ -25,6 +41,8 @@ def _is_red_flag_pit(pit_row, next_lap) -> bool:
     # start is roughly one full lap (incl. the pit lane), which on slow
     # circuits exceeds the ~120s pit-stop budget. Only a red flag (race
     # stopped, several minutes gap) should trigger here.
+    # FIX: raised threshold from MAX_PIT_PENALTY to MAX_PIT_PENALTY * 3
+    # (360s) to avoid discarding valid stops on slow circuits (Spa etc.).
     pit_time = pit_row.get("Time", pd.NaT)
     out_time = out_lap.get("Time", pd.NaT)
     if pd.notna(out_time) and pd.notna(pit_time):
@@ -68,6 +86,8 @@ def extract_pit_loss(laps: pd.DataFrame) -> float:
         driver = pit_row["Driver"]
         pit_lap_num = pit_row["LapNumber"]
         driver_laps = laps[laps["Driver"] == driver]
+        # CRITICAL FIX: filter by year to avoid cross-season contamination
+        # (next lap could be from different year with same LapNumber)
         if "year" in laps.columns:
             driver_laps = driver_laps[driver_laps["year"] == pit_row["year"]]
         driver_laps = driver_laps.sort_values("LapNumber")
