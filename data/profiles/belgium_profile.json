@@ -1,7 +1,7 @@
 {
   "circuit_name": "Belgium",
   "total_laps": 44,
-  "pit_loss_seconds": 6.493500000000012,
+  "pit_loss_seconds": 18.944999999999993,
   "compounds": {
     "SOFT": {
       "base_time": 106.78945099217222,

@@ -1,7 +1,7 @@
 {
   "circuit_name": "Netherlands",
   "total_laps": 72,
-  "pit_loss_seconds": 15.889999999999972,
+  "pit_loss_seconds": 26.6935,
   "compounds": {
     "SOFT": {
       "base_time": 74.98771855541709,
