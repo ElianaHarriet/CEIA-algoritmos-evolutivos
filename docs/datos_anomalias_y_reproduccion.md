@@ -78,6 +78,30 @@ casi todas sus paradas caen en `_is_red_flag_pit` y se descartan; el valor de
 Bélgica queda dominado por la edición 2024 (limpia), consistente con la
 referencia real de ~18.8 s bajo bandera verde.
 
+## Bug crítico: checkpoint antes de summarize (run_comparison.py)
+
+**Error**: en la versión original, `summarize()` se llamaba **antes** de
+`dump_payload()` dentro del loop por circuito (`run_comparison.py:330-334`).
+`summarize` importa `scipy.stats` (Mann-Whitney U, Wilcoxon) y **si falla la
+importación, no se escribe el checkpoint**.
+
+**Consecuencia real**: en la corrida del 2026-08-20, los 4 shards completaron
+el primer circuito (Spain/Brazil, 30 runs GA+CEM c/u ≈ 1 h de cómputo c/u) y
+luego crashearon en `summarize` con `ModuleNotFoundError: No module named
+'scipy'`. Como el checkpoint se escribía *después* de summarize, **todo el
+trabajo se perdió** — no quedaron archivos `.json`.
+
+**Fix aplicado** (`fixes/review-hardening-v4`, commit `d676d5c`):
+- Escribir el checkpoint con `results + baselines` **antes** de llamar a
+  `summarize()`.
+- Envolver `summarize` en `try/except` para que un fallo no impida que el
+  checkpoint quede guardado.
+- `summarize` se vuelve a ejecutar al final del script para el summary final.
+
+**Verificación**: tras el fix, interrumpir y relanzar reanuda desde el
+checkpoint del último circuito completado (comportamiento documentado en
+`README.md` y probado en la corrida 2026-08-20 post-fix).
+
 ## Brasil sin baseline naive
 
 Brazil no tiene HARD en las ediciones elegidas (2023-24) → `dry_compounds`
