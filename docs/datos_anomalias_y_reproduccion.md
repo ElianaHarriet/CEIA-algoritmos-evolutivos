@@ -53,6 +53,31 @@ Por su lado, `pit_loss._is_green_lap` (`pit_loss.py:51-54`) trata cualquier
 `TrackStatus`, con la semántica real "4"=Safety Car). Operan sobre datasets
 distintos y son heurísticas documentadas; mantener la distinción en el informe.
 
+## Pit loss: corrección de dos bugs de extracción
+
+La versión anterior del perfil subestimaba el costo de detención en varios
+circuitos (p. ej. Bélgica 6.5 s frente a ~19 s reales en Spa). Se corrigieron
+dos bugs independientes en `pit_loss.py`:
+
+1. **Cruzar años**: al concatenar temporadas (2023+2024), la búsqueda de la
+   vuelta siguiente (`LapNumber + 1`) se hacía sobre las vueltas de todos los
+   años del conductor, pudiendo tomar la out-lap de otra temporada y corromper
+   la penalidad (y los chequeos de SC/red flag). Fix: filtrar las vueltas del
+   conductor por el `year` de la parada.
+2. **Umbral de red flag**: `_is_red_flag_pit` comparaba el salto del `Time`
+   (inicio de vuelta) contra el presupuesto de ~120 s de una parada. En
+   circuitos lentos (Spa, Silverstone, Interlagos...) el delta de inicio de
+   vuelta con entrada a pits supera 120 s, por lo que se descartaban paradas
+   válidas (70/73 en Spa 2023-24). Fix: ese chequeo pasa a umbral de minutos
+   (`MAX_PIT_PENALTY * 3`) y queda cubierto por tests de regresión
+   (`tests/test_pit_loss.py`).
+
+Efecto sobre los perfiles versionados: ver `data/profiles/*_profile.json`.
+Además, la carrera de Spa 2023 fue atípica (red flag suspendida y reanudada):
+casi todas sus paradas caen en `_is_red_flag_pit` y se descartan; el valor de
+Bélgica queda dominado por la edición 2024 (limpia), consistente con la
+referencia real de ~18.8 s bajo bandera verde.
+
 ## Brasil sin baseline naive
 
 Brazil no tiene HARD en las ediciones elegidas (2023-24) → `dry_compounds`
