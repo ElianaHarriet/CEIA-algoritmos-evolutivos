@@ -174,3 +174,101 @@ def test_extract_pit_loss_green_pit_kept():
     })
     result = extract_pit_loss(laps)
     assert 40.0 < result < 45.0
+
+
+def test_extract_pit_loss_slow_circuit_stop_kept():
+    """A normal pit stop on a slow circuit is not misread as a red flag.
+
+    Regression: `_is_red_flag_pit` compared the lap-start `Time` difference
+    against the ~120s pit-stop budget. On slow circuits the in-to-out lap-start
+    gap (a full lap incl. pit lane) exceeds 120s, so valid stops were discarded
+    (e.g. 70/73 stops at Spa, 39 at Silverstone). The red-flag threshold is now
+    minutes-scale (MAX_PIT_PENALTY * 3).
+    """
+    laps = pd.DataFrame({
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        # Slow circuit: pit lap starts 00:00:00, out lap starts ~2:04 later
+        # (a full lap incl. the pit lane). Lap times themselves are moderate.
+        "LapTime_seconds": [100.0, 99.5, 124.0, 102.0, 100.0, 99.8],
+        "PitInTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "PitOutTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:25"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "Time": [
+            pd.Timestamp("2024-06-23 14:00:00"), pd.Timestamp("2024-06-23 14:01:40"),
+            pd.Timestamp("2024-06-23 14:03:20"), pd.Timestamp("2024-06-23 14:05:24"),
+            pd.Timestamp("2024-06-23 14:07:04"), pd.Timestamp("2024-06-23 14:08:44"),
+        ],
+        "TrackStatus": ["1", "1", "1", "1", "1", "1"],
+    })
+    result = extract_pit_loss(laps)
+    # The out-lap start is 124s after the pit lap start (> 120s pit budget)
+    # but this is a legitimate slow-lap stop, not a red flag.
+    # baseline = median(100, 99.5, 100, 99.8) = 99.9
+    # in-lap penalty = 124 - 99.9 = 24.1 ; out-lap penalty = 102 - 99.9 = 2.1
+    assert 20.0 < result < 30.0
+
+
+def test_extract_pit_loss_red_flag_time_gap_filtered():
+    """A minutes-scale lap-start gap (race stopped) is still a red flag."""
+    laps = pd.DataFrame({
+        "Driver": ["VER"] * 7,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        "LapTime_seconds": [100.0, 99.5, 124.0, 102.0, 100.0, 99.8, 99.0],
+        "PitInTime": [
+            pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+            pd.NaT, pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "PitOutTime": [
+            pd.NaT, pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:40:00"),
+            pd.NaT, pd.NaT, pd.NaT,
+        ],
+        "Time": [
+            pd.Timestamp("2024-06-23 14:00:00"), pd.Timestamp("2024-06-23 14:01:40"),
+            pd.Timestamp("2024-06-23 14:03:20"), pd.Timestamp("2024-06-23 14:15:00"),
+            pd.Timestamp("2024-06-23 14:16:40"), pd.Timestamp("2024-06-23 14:18:20"),
+            pd.Timestamp("2024-06-23 14:20:00"),
+        ],
+        "TrackStatus": ["1", "1", "1", "1", "1", "1", "1"],
+    })
+    result = extract_pit_loss(laps)
+    # PitOut 14:30 -> 14:40 (10 min) → red flag via PitIn/PitOut gap, stop dropped.
+    assert result == 0.0
+
+
+def test_extract_pit_loss_does_not_cross_years():
+    """With a `year` column, pit loss must never match laps from another year.
+
+    Regression: when multiple seasons are concatenated, the next-lap lookup by
+    (driver, LapNumber) used to match the out-lap from a different year, corrupting
+    both the penalty and the SC/red-flag checks (e.g. Belgium pooled 2023+2024).
+    """
+    # 2023 pit at lap 3 is a clean stop: total = (105-79.9)+(97-79.9) = 42.2
+    df_2023 = pd.DataFrame({
+        "year": [2023] * 6,
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "LapTime_seconds": [80.0, 79.5, 105.0, 97.0, 80.0, 79.8],
+        "PitInTime": [pd.NaT, pd.NaT, pd.Timestamp("2024-06-23 14:30:00"),
+                      pd.NaT, pd.NaT, pd.NaT],
+    })
+    # 2024 has the same lap numbers but lap 4 is a red-flag (500s) out-lap.
+    df_2024 = pd.DataFrame({
+        "year": [2024] * 6,
+        "Driver": ["VER"] * 6,
+        "LapNumber": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "LapTime_seconds": [80.0, 79.5, 105.0, 500.0, 80.0, 79.8],
+        "PitInTime": [pd.NaT, pd.NaT, pd.Timestamp("2024-08-25 14:30:00"),
+                      pd.NaT, pd.NaT, pd.NaT],
+    })
+    laps = pd.concat([df_2024, df_2023], ignore_index=True)
+    result = extract_pit_loss(laps)
+    # Fixed: 2023's next-lap is its own lap 4 (97.0) → 42.2.
+    # 2024's out-lap lap 4 (500s > 360) is its own red flag → excluded.
+    # Buggy version: 2023's next-lap matched 2024's 500s lap → red flag → 0.0.
+    assert 40.0 < result < 45.0

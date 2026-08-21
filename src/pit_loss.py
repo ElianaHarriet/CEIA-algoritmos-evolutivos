@@ -21,11 +21,15 @@ def _is_red_flag_pit(pit_row, next_lap) -> bool:
         if delta > MAX_PIT_PENALTY:
             return True
 
+    # `Time` is the lap-start timestamp: the out-lap start minus the in-lap
+    # start is roughly one full lap (incl. the pit lane), which on slow
+    # circuits exceeds the ~120s pit-stop budget. Only a red flag (race
+    # stopped, several minutes gap) should trigger here.
     pit_time = pit_row.get("Time", pd.NaT)
     out_time = out_lap.get("Time", pd.NaT)
     if pd.notna(out_time) and pd.notna(pit_time):
         elapsed = (out_time - pit_time).total_seconds()
-        if elapsed > MAX_PIT_PENALTY:
+        if elapsed > MAX_PIT_PENALTY * 3:
             return True
 
     out_lap_time = out_lap.get("LapTime_seconds", None)
@@ -63,7 +67,10 @@ def extract_pit_loss(laps: pd.DataFrame) -> float:
     for _, pit_row in pit_laps.iterrows():
         driver = pit_row["Driver"]
         pit_lap_num = pit_row["LapNumber"]
-        driver_laps = laps[laps["Driver"] == driver].sort_values("LapNumber")
+        driver_laps = laps[laps["Driver"] == driver]
+        if "year" in laps.columns:
+            driver_laps = driver_laps[driver_laps["year"] == pit_row["year"]]
+        driver_laps = driver_laps.sort_values("LapNumber")
 
         if pd.isna(pit_lap_num):
             continue

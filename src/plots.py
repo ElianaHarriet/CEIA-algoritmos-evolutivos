@@ -37,28 +37,64 @@ def plot_convergence(history, path, title="Convergencia"):
     _save(fig, path)
 
 
+def plot_convergence_comparison(history_ga, history_cem, path, circuit):
+    """Side-by-side convergence of GA and CEM for the same circuit/seed."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+    for ax, algo, hist in zip(axes, ["GA", "CEM"], [history_ga, history_cem]):
+        xs = [h["x"] for h in hist]
+        ax.plot(xs, [h["best"] for h in hist], label="best", color=(GA_COLOR if algo == "GA" else CEM_COLOR))
+        ax.plot(xs, [h["mean"] for h in hist], label="mean", linestyle="--", color=(GA_COLOR if algo == "GA" else CEM_COLOR))
+        ax.set_xlabel("generación / iteración")
+        ax.set_title(f"{algo} — {circuit}")
+        ax.legend()
+        ax.grid(True)
+    axes[0].set_ylabel("tiempo total de carrera (s)")
+    _save(fig, path)
+
+
+GA_COLOR = "#1f77b4"
+CEM_COLOR = "#d62728"
+
+
 def _results_metric(results) -> str:
     """Prefer the low-noise re-evaluation metric when present in every result."""
     return "reeval_fitness" if results and all("reeval_fitness" in r for r in results) else "best_fitness"
 
 
 def plot_boxplots(results, path):
-    fig, ax = plt.subplots()
+    """Paired per-seed difference GA-CEM by circuit.
+
+    Positive delta means the CEM found a lower (better) fitness for that seed.
+    This is the same pairing Wilcoxon uses, so the plot is a direct visual
+    complement to the statistical tests.
+    """
+    fig, ax = plt.subplots(figsize=(10, 5))
     metric = _results_metric(results)
     circuits = sorted({r["circuit"] for r in results})
-    positions, labels, data = [], [], []
+
+    def _key(r, idx):
+        return r.get("seed", idx)
+
+    per_circuit = {c: {} for c in circuits}
+    for idx, r in enumerate(results):
+        per_circuit[r["circuit"]][(_key(r, idx), r["algo"])] = r[metric]
+    labels = []
     for ci, circuit in enumerate(circuits):
-        for ai, algo in enumerate(["ga", "cem"]):
-            vals = [r[metric] for r in results
-                    if r["circuit"] == circuit and r["algo"] == algo]
-            data.append(vals)
-            positions.append(ci * 3 + ai)
-            labels.append(f"{circuit[:4]}\n{algo.upper()}")
-    ax.boxplot(data, positions=positions, widths=0.6)
-    ax.set_xticks(positions)
-    ax.set_xticklabels(labels)
-    ax.set_ylabel("mejor fitness (s)")
-    ax.set_title("GA vs CEM — 30 corridas por circuito")
+        ga = {s: v for (s, a), v in per_circuit[circuit].items() if a == "ga"}
+        cem = {s: v for (s, a), v in per_circuit[circuit].items() if a == "cem"}
+        common = sorted(ga.keys() & cem.keys())
+        deltas = [ga[s] - cem[s] for s in common]
+        pos = ci * 3 + 0.5
+        ax.boxplot(deltas, positions=[pos], widths=0.8,
+                   patch_artist=True, medianprops={"color": "black"},
+                   boxprops=dict(facecolor="#9ecae1"))
+        labels.append((circuit, pos))
+    ax.axhline(0, color="black", linewidth=0.8)
+    ax.set_xticks([p for _, p in labels])
+    ax.set_xticklabels([name for name, _ in labels])
+    ax.set_xlim(-1, 3 * len(circuits))
+    ax.set_ylabel("diferencia GA − CEM por semilla (s)")
+    ax.set_title("GA vs CEM — diferencia pareada por semilla (positivo = CEM mejor)")
     ax.grid(True, axis="y")
     _save(fig, path)
 
