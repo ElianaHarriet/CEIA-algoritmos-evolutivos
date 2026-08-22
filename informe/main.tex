@@ -1,0 +1,643 @@
+%% main.tex — Informe: Optimización de estrategias de pit stop en F1
+%% con algoritmos evolutivos (GA vs CEM).
+%% Basado en el template IEEEtran (bare_jrnl) — onecolumn, semiformaly formal.
+\documentclass[journal,onecolumn]{IEEEtran}
+
+% --- Español ---
+\usepackage[spanish,es-noindentfirst]{babel}
+\usepackage[utf8]{inputenc}
+
+% --- Utilidades ---
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{xurl}
+\usepackage[x11names]{xcolor}
+\usepackage[colorlinks,linkcolor=blue,urlcolor=blue,citecolor=blue]{hyperref}
+\renewcommand{\UrlFont}{\itshape}
+
+% IEEEtran no define \IEEEkeywordsname en español; lo traducimos.
+\renewcommand{\IEEEkeywordsname}{Términos índice}
+% Ajuste Spanish babel: "Resumen" para el abstract de IEEE.
+\addto\captionsspanish{\renewcommand{\abstractname}{Resumen}}
+% Spanish babel define \tablename como "Cuadro"; usamos "Tabla" en todo el doc.
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+
+\begin{document}
+
+\title{Optimización de estrategias de \emph{pit stop} en Fórmula 1 con algoritmos evolutivos:\\
+Comparación entre GA y CEM}
+
+\author{\IEEEauthorblockN{Eliana Harriet}\\
+\textit{Algoritmos Evolutivos} \\
+\IEEEauthorblockA{\textit{CEIA, FIUBA} \\
+Buenos Aires, Argentina \\
+\url{eharriet@fi.uba.ar}}}% 
+
+\markboth{Informe final --- Algoritmos Evolutivos}%
+{Harriet: Optimización de estrategias de pit stop en F1}
+
+\maketitle
+
+\begin{abstract}
+Este trabajo optimiza estrategias de \emph{pit stop} en Fórmula 1 como problema
+de optimización estocástica. Se construyó un \emph{pipeline} reproducible sobre
+datos públicos de FastF1: perfiles por circuito con modelo de tiempo de vuelta
+de degradación exponencial, clima Markov de dos estados y simulador vuelta a
+vuelta que integra degradación, evolución de pista, combustible y pérdida por
+detención. Se compararon un algoritmo genético y el método de entropía cruzada
+sobre un espacio común de dos a cuatro \emph{stints} y una a tres detenciones.
+La evaluación abarcó siete circuitos con 30 semillas independientes en
+configuración \emph{standard} (GA \num{1800}, CEM \num{18000} evaluaciones) y
+\emph{budget-fair} (GA \num{18050}), con \emph{baselines} \emph{even-split},
+reevaluación con 200 escenarios y \emph{common random numbers}, tests de
+Wilcoxon pareado y medición de presupuesto real. El CEM obtuvo la mediana más
+baja en los siete circuitos, con diferencias significativas y ventaja de
+\SI{0.02}{\percent} a \SI{0.52}{\percent}, aun requiriendo entre 18 y 94 veces
+más simulación que el GA descontado \emph{cache}. La brecha \emph{mean}--\emph{best}
+de \SI{2}{s} a \SI{4}{s} en GA frente a \SI{20}{s} en CEM y la
+robustez en Monza y Japón explican la superioridad de método.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Fórmula 1, \emph{pit stop}, estrategia de carrera, algoritmo genético,
+\emph{cross-entropy method}, optimización estocástica.
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introducción}
+
+La Fórmula 1 (F1) es uno de los deportes más exigentes desde el punto de vista
+tecnológico y estratégico, donde decisiones tácticas de pequeña escala pueden
+alterar significativamente el resultado de una carrera \cite{bonemi}. Entre
+ellas, la estrategia de \emph{pit stop} es crítica: cada compuesto de neumático
+ofrece un equilibrio distinto entre velocidad y degradación, y el reglamento
+obliga a montar al menos dos compuestos secos distintos durante la carrera, lo
+que hace prácticamente inevitable realizar al menos una detención. Cada
+detención impone una pérdida de tiempo variable según el circuito, del orden
+de \SI{20}{s}, mientras que posponerla expone al coche a la degradación
+creciente del compuesto
+instalado. La elección de la secuencia de compuestos, la cantidad de detenciones
+y la vuelta en que se realizan define un espacio de estrategias discreto y
+combinatorio, sujeto además a variables externas como el clima (la carrera puede
+desarrollarse en seco, en mojado o en una transición entre ambos), la
+posibilidad de \emph{safety car} y la evolución de la condición de pista.
+
+En la práctica, los equipos abordan este problema con simulaciones Monte Carlo
+masivas basadas en modelos propietarios y con la intervención de estrategas
+humanos\cite{bonemi}; el costo computacional de estas simulaciones y la
+complejidad de la toma de decisiones en tiempo real motivan la búsqueda de
+métodos automáticos más económicos. Frente a la simulación Monte Carlo, el
+aprendizaje por refuerzo surge como alternativa, pero su costo de entrenamiento
+es considerable; en ese contexto, el algoritmo genético se ha mostrado eficaz
+para computar estrategias óptimas, validado incluso con datos reales de consumo
+de neumáticos provistos por Pirelli \cite{bonemi}. En la misma línea, el
+análisis exploratorio de datos (EDA) combinado con un algoritmo genético sobre
+datos públicos de FastF1 ha servido para asistir la decisión de estrategia en
+múltiples circuitos \cite{brennand}.
+
+En este trabajo se aborda el problema de planificar la estrategia de \emph{pit
+stop} como un problema de optimización estocástica, y se lo resuelve con dos
+metaheurísticas representativas: un algoritmo genético clásico (búsqueda guiada
+por recombinación y selección) y el método de entropía cruzada (CEM), que
+muestrea de forma adaptativa un espacio continuo de vueltas de detención.
+Se construye un \emph{pipeline} reproducible sobre datos públicos: se extraen
+perfiles estocásticos de circuito a partir de telemetría histórica de FastF1,
+un simulador de carrera genera carreras vuelta a vuelta bajo escenarios Monte
+Carlo, y ambos algoritmos optimizan la misma aptitud bajo un presupuesto de
+simulación controlado, de modo que la comparación aísle la calidad de la
+búsqueda del costo computacional.
+
+Las contribuciones de este trabajo son: (i) un modelo de perfil de circuito
+basado en datos reales que considera degradación de compuestos, clima en dos
+estados y parámetros de carrera; (ii) una comparación sistemática entre GA y
+CEM en siete circuitos con 30 semillas cada uno, dos configuraciones de
+presupuesto y baselines ingenuos, con reevaluación de bajo ruido sobre 200
+escenarios y tests estadísticos pareados; y (iii) un análisis del presupuesto
+real de simulación para detectar distorsiones por \emph{cache} de evaluaciones.
+
+El resto del informe está organizado como sigue: la Sección~\ref{sec:metodologia}
+describe los datos y el modelo de perfil, el simulador de carrera, los
+algoritmos y el diseño experimental; la Sección~\ref{sec:resultados} presenta
+los resultados; la Sección~\ref{sec:discusion} los discute; y la
+Sección~\ref{sec:conclusion} cierra con las conclusiones y el trabajo futuro.
+
+\section{Metodología}
+\label{sec:metodologia}
+
+\subsection{Datos y perfiles de circuito}
+\label{sec:perfiles}
+
+Los perfiles se estiman a partir de datos públicos de telemetría de FastF1
+\cite{fastf1}, tomando las vueltas de carrera reales de España y Monza en
+2022--2024 y de Japón, Bélgica, Brasil, Gran Bretaña y Países Bajos en
+2023--2024. Las vueltas se filtran por los indicadores de precisión de FastF1 y
+por condición de pista seca, de modo que la estimación de velocidad por compuesto
+refleja exclusivamente comportamiento en seco. Para cada circuito se ajusta, por
+mínimos cuadrados, un modelo de tiempo de vuelta con efectos fijos de piloto y de
+año que contempla la evolución de la condición de pista, la diferencia de base
+entre compuestos y la degradación por compuesto:
+
+\[
+\hat{t}_\mathrm{lap} = \mathrm{base}_C \cdot e^{\alpha_C \cdot \mathrm{TyreLife}}
++ \mathrm{evol} \cdot (\mathrm{lap}-1) + f_\mathrm{fuel}\cdot \mathrm{fuel}_\mathrm{antes},
+\label{eq:laptime}
+\]
+
+donde \(\mathrm{base}_C\) es el tiempo base del compuesto $C$, \(\alpha_C\) su
+coeficiente de degradación exponencial y \(f_\mathrm{fuel}\) el efecto de
+combustible (fijado en \(0{,}03~\mathrm{s/kg}\), con \(110~\mathrm{kg}\) iniciales,
+el máximo de combustible permitido por el reglamento).
+La degradación exponencial produce el clásico \emph{trade-off} de estrategia:
+un compuesto con mayor velocidad base se deteriora más rápido, de modo que
+prolongar el \emph{stint} acumula pérdida creciente por vuelta, mientras que
+detenerse antes implica incurrir en la pérdida de tiempo del \emph{pit stop}.
+
+Para los compuestos secos (SOFT, MEDIUM y HARD) se estiman tiempos base y
+coeficientes de degradación por separado, y se aplica una proyección monótona
+que garantiza que respeten el orden esperado
+SOFT~$\leq$~MEDIUM~$\leq$~HARD en tiempo base (con $\alpha$ decreciente). Los
+compuestos de lluvia (INTERMEDIATE y WET) se ajustan con el mismo procedimiento;
+cuando un circuito no cuenta con suficientes vueltas en mojado (menos de cinco
+muestras), se les asigna un tiempo base por defecto, lo que constituye una
+aproximación. Para el clima se estima una matriz de transición de dos estados
+(seco/mojado) a partir de la precipitación reportada, con la proporción de
+tiempo seco por circuito y factores de penalidad de ritmo asociados a cada
+estado.
+
+Además, cada perfil incluye parámetros medidos sobre los datos: la pérdida de
+tiempo por \emph{pit stop} (media por detención, p.\ ej.\ $23{,}3~\mathrm{s}$ en
+España y $18{,}9~\mathrm{s}$ en Bélgica), la
+evolución de pista por vuelta, el consumo de combustible y la probabilidad de
+\emph{safety car} ($5\%$). La calidad del ajuste en seco se resume en la
+Tabla~\ref{tab:r2}: los circuitos con vueltas homogéneas (España, Bélgica, Monza)
+alcanzan valores altos, mientras que Japón, Brasil y Países Bajos presentan un
+$R^2$ bajo porque sus tiempos varían poco entre vueltas, no por un mal ajuste
+estructural.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.2}
+\caption{$R^2$ del ajuste de tiempo de vuelta en seco por circuito}
+\label{tab:r2}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Circuito & $R^2$ in-sample & $R^2$ out-of-sample (CV) \\
+\midrule
+España        & $0{,}967$ & $0{,}871$ \\
+Monza         & $0{,}814$ & $0{,}685$ \\
+Bélgica       & $0{,}887$ & $0{,}806$ \\
+Gran Bretaña  & $0{,}520$ & $0{,}515$ \\
+Japón         & $0{,}188$ & $0{,}156$ \\
+Países Bajos  & $0{,}149$ & $0{,}170$ \\
+Brasil        & $0{,}033$ & $0{,}101$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Estos perfiles alimentan el simulador de carrera descrito en la
+Sección~\ref{sec:simulador}: cada estrategia se evalúa generando carreras vuelta
+a vuelta con tiempos muestreados a partir de este modelo, sobre escenarios Monte
+Carlo.
+
+\subsection{Simulador de carrera}
+\label{sec:simulador}
+
+Dado un perfil de circuito y una estrategia (una secuencia de compuestos con sus
+vueltas de \emph{pit stop}), el simulador construye la carrera vuelta a vuelta.
+Para cada vuelta, el tiempo se calcula con el modelo de la
+Ecuación~\eqref{eq:laptime}: la degradación del compuesto montado, la evolución
+de la condición de pista, el efecto de combustible y, cuando corresponde, la
+pérdida de tiempo del \emph{pit stop}. La degradación, el consumo de combustible
+y la evolución de pista son deterministas, de modo que la única fuente de
+aleatoriedad proviene de los eventos externos que se detallan a continuación.
+
+La aleatoriedad de cada carrera proviene de dos fuentes. Primero, la secuencia de
+clima se muestrea vuelta a vuelta a partir de la matriz de transición del perfil
+(cadena de Markov de dos estados: seco y mojado). Cuando una vuelta transcurre en
+mojado, el vehículo cambia de compuesto seco a un compuesto de agua
+(INTERMEDIATE o WET según el perfil) y, al volver el seco, monta nuevamente el
+compuesto seco que tenía planeado; cada cambio suma la pérdida de tiempo del
+\emph{pit stop}. Segundo, las vueltas bajo \emph{safety car} reciben una penalidad
+de tiempo fija por vuelta. No se modela en cambio la variabilidad vuelta a vuelta
+del tiempo de un mismo compuesto sobre pista seca: esa componente aleatoria queda
+fuera del alcance y constituye una futura extensión del modelo.
+
+La aptitud de una estrategia es el tiempo total de carrera promediado sobre
+$n$ escenarios Monte Carlo: cada escenario muestrea de forma independiente la
+secuencia de clima y los eventos de \emph{safety car}. Las estrategias que
+violan las restricciones del circuito (compuestos no disponibles o secuencia
+inconsistente) reciben aptitud infinita. Además, la estrategia final de cada
+algoritmo se vuelve a evaluar con un número mayor de escenarios y una semilla
+fija, de modo que las comparaciones entre algoritmos se realizan sobre las mismas
+carreras simuladas (denominadas \emph{common random numbers}).
+
+\subsection{Algoritmos}
+
+El problema de optimización busca la estrategia que minimiza el tiempo total
+esperado de carrera. El espacio de solución es común a ambos algoritmos: cada
+estrategia es una secuencia ordenada de compuestos secos (entre dos y cuatro
+\emph{stints}) junto con la vuelta de cada \emph{pit stop} (entre una y tres
+detenciones). Sobre este espacio operan dos metaheurísticas distintas:
+
+\begin{itemize}
+  \item \textbf{Algoritmo genético (GA)}. Técnica de búsqueda inspirada en la
+        evolución natural: mantiene una población de 60 estrategias y la va
+        renovando generación tras generación (hasta 30) imitando lo que
+        ocurre en la naturaleza. En cada generación se eligen dos estrategias
+        como padres mediante selección por \emph{tournament} (se comparan
+        algunas al azar y gana la mejor), se combinan para obtener un hijo que
+        mezcle características de ambos (cruce con un punto de corte en los
+        \emph{stints}), y el hijo puede sufrir un cambio aleatorio (mutación:
+        cambiar el compuesto de un \emph{stint}, desplazar una vuelta de
+        detención o agregar/eliminar un \emph{pit stop}) para explorar
+        variantes nuevas. Los hijos que violan las reglas del circuito se
+        descartan, y los mejores individuos de cada generación se conservan
+        siempre (elitismo). De esta forma las buenas características de las
+        estrategias se acumulan a lo largo de las generaciones. Como una misma
+        estrategia puede reaparecer en distintas generaciones, el GA guarda una
+        \emph{cache} de evaluaciones para no volver a simularla; el efecto de
+        esa \emph{cache} sobre el presupuesto real de simulación se analiza en
+        la Sección~\ref{sec:diseno}.
+  \item \textbf{Método de entropía cruzada (CEM)}. Opera de otra forma: en vez
+        de evolucionar estrategias, evoluciona la \emph{manera de generarlas}.
+        Mantiene una distribución de probabilidad que indica, para cada
+        \emph{stint}, qué compuesto conviene usar y en qué vuelta conviene
+        detenerse. Al inicio la distribución es uniforme (toda vuelta es
+        igualmente probable), y se concentra en repartos parejos de las
+        detenciones. En cada iteración se muestrean 200 estrategias a partir de
+        esa distribución, se evalúan, y se observan las mejores (el 10\%, las
+        élites): si en esas élites la detención suele ocurrir alrededor de la
+        vuelta 25, la distribución se ajusta para que esa zona se elija con más
+        frecuencia en la siguiente ronda. El \emph{learning rate} de $0{,}7$
+        controla qué tanto se desplaza la distribución hacia las élites en cada
+        paso, equilibrando la concentración del muestreo con la exploración. El
+        ciclo se repite durante 30 iteraciones, y al final la distribución se
+        encuentra concentrada en las regiones de buena aptitud.
+\end{itemize}
+
+Ambos algoritmos evalúan cada estrategia con 15 escenarios Monte Carlo durante
+la búsqueda. Al finalizar, la mejor estrategia encontrada se vuelve a evaluar
+con un presupuesto mayor y una semilla fija para obtener una comparación de bajo
+ruido entre algoritmos (Sección~\ref{sec:simulador}).
+
+\subsection{Diseño experimental}
+\label{sec:diseno}
+
+Para cada uno de los siete circuitos se ejecutó cada algoritmo con 30 semillas
+independientes, en dos configuraciones de presupuesto. Una \emph{semilla} es el
+punto de partida del generador de números aleatorios del simulador: cada semilla
+produce una realización distinta de clima y \emph{safety car}, y repetir la
+ejecución con 30 semillas permite separar la calidad real de un algoritmo del
+caso particular de una sola simulación. En la configuración \emph{standard}
+cada algoritmo utiliza su presupuesto nominal, es decir, el costo de evaluación
+con el que fue pensado: el GA realiza \num{1800} evaluaciones ($60 \times 30$
+generaciones) y el CEM muestrea \num{18000} estrategias ($200 \times 30$
+iteraciones $\times 3$ valores de $k=1..3$ pits). Como el CEM es más costoso en
+términos nominales, la configuración \emph{budget-fair} escala los parámetros
+del GA a \num{18050} evaluaciones ($190 \times 95$) para igualar el presupuesto
+total del CEM. Así ambos algoritmos reciben
+un costo de evaluación equivalente, y la comparación de aptitud no se confunde
+con un mayor o menor presupuesto: si un algoritmo gana se debe a su estrategia
+de búsqueda, no a haber sido dejado evaluar más.
+
+Los \emph{baselines} son estrategias deterministas \emph{even-split} que
+sirven de referencia \emph{sin búsqueda}: fijan el número de detenciones y los
+compuestos, y reparten las vueltas en partes iguales entre los \emph{stints},
+con los puntos de detención prefijados por una fórmula simple (mitad, tercios o
+cuartos de la distancia). Son lo que haría un plan heurístico sin
+optimización, y permiten medir cuánto aporta realmente la búsqueda.
+
+\begin{itemize}
+  \item \emph{Esquemas.} Se evalúan cuatro esquemas de \emph{even-split}: una
+        detención con Duro y Medio (cambio en la mitad de la carrera); dos
+        detenciones con Soft, Medio y Duro, y Duro, Duro y Medio (cambios a un
+        tercio y dos tercios); y tres detenciones con
+        Soft, Medio, Duro y Soft (cambios a un cuarto, la mitad y tres cuartos).
+  \item \emph{Filtro por circuito.} Solo se conservan los esquemas cuyos
+        compuestos están disponibles para esa carrera (compuestos con datos de
+        desgaste y durabilidad: \texttt{max\_laps} $> 0$). Un compuesto sin
+        suficientes vueltas registradas para modelar su degradación queda con
+        \texttt{max\_laps} $= 0$ y se excluye; como los cuatro esquemas incluyen
+        Duro, y en Brasil el Duro no alcanza las cinco vueltas de muestra, ese
+        circuito queda sin \emph{baselines}.
+  \item \emph{Evaluación comparable.} Cada \emph{baseline} se evalúa con la
+        misma semilla fija y los mismos 200 escenarios Monte Carlo que la
+        reevaluación de GA y CEM, aplicando \emph{common random numbers}: todas
+        las estrategias enfrentan los mismos sorteos de clima y \emph{safety
+        car}, de modo que las diferencias de aptitud se deben solo a la calidad
+        de la estrategia, nunca al ruido entre escenarios.
+\end{itemize}
+
+Para la comparación estadística se aprovecha precisamente ese pareado. Un test
+de hipótesis \emph{pareado} trabaja sobre pares de mediciones de la misma
+unidad experimental (aquí, la misma semilla vista con ambos algoritmos) en lugar
+de sobre grupos independientes, lo que elimina la variabilidad entre semillas y
+hace detectable un efecto pequeño. Por ese motivo, el test de Wilcoxon de rangos
+con signo (la versión no paramétrica del test pareado) es el apropiado para
+decidir qué algoritmo domina, con el test de Mann--Whitney U como complemento
+no pareado y el tamaño de efecto relativo para medir la magnitud de la
+diferencia en términos prácticos. Además, el análisis reporta el presupuesto
+real de simulación (\texttt{n\_simulations\_real}) y las colisiones de
+evaluación (\texttt{cache\_hits}) del GA, para descartar que su ventaja o
+desventaja se explique por un costo de simulación distinto del nominal: si un
+algoritmo requiere menos simulaciones reales que otro, el \emph{cache} pudo
+favorecerlo sin que su estrategia de búsqueda sea mejor.
+
+\section{Resultados}
+\label{sec:resultados}
+
+La Tabla~\ref{tab:standard} resume la configuración \emph{standard}: se reporta
+la mediana de la aptitud reevaluada de cada algoritmo sobre las 30 semillas, el
+$p$ del test de Wilcoxon pareado, la aptitud del mejor \emph{baseline}
+disponible y el ganador entre los tres (GA, CEM o \emph{baseline}). En los siete
+circuitos el CEM alcanza la mediana más baja, con una ventaja relativa sobre el
+GA de entre \SI{0.02}{\percent} y \SI{0.52}{\percent}; la diferencia es estadísticamente
+significativa en todos los casos ($p \le 2{,}8\times10^{-4}$), con veredicto
+coincidente del test de Mann--Whitney U no pareado.
+
+Frente al mejor \emph{baseline} \emph{even-split}, ambos algoritmos mejoran la
+referencia en la mayoría de los circuitos: en Monza, Japón, Bélgica
+y Países Bajos tanto el GA como el CEM superan al mejor esquema simple, con
+mejoras del GA de \SI{0.10}{\percent} a \SI{0.43}{\percent} y del CEM de
+\SI{0.17}{\percent} a \SI{0.65}{\percent}. La comparación es más ajustada en
+España, donde solo el CEM (\SI{0.002}{\percent}) supera al \emph{baseline}
+mientras el GA queda \SI{0.015}{\percent} por encima. La excepción es Gran
+Bretaña: ni el GA (\SI{-0.54}{\percent}) ni el CEM (\SI{-0.02}{\percent})
+alcanzan al mejor \emph{baseline}. El efecto
+depende del circuito: la optimización aporta más donde la elección de
+\emph{stints} es delicada y poco donde el esquema \emph{even-split} ya es casi
+óptimo. Brasil no cuenta con \emph{baselines} de referencia y se reporta solo
+la comparación entre algoritmos.
+
+\begin{table}[htbp]
+\renewcommand{\arraystretch}{1.2}
+\caption{Resultados \emph{standard}: mediana de la aptitud reevaluada (s)}
+\label{tab:standard}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Circuito & GA (s) & CEM (s) & mejor baseline (s) & Wilcoxon $p$ (GA vs CEM) & ganador (de los 3) \\
+\midrule
+España       & \num{5417.86} & \num{5416.98} & \num{5417.07} & $2{,}76\times10^{-6}$ & CEM \\
+Monza        & \num{4548.65} & \num{4546.88} & \num{4562.25} & $5{,}51\times10^{-5}$ & CEM \\
+Japón        & \num{5277.14} & \num{5271.70} & \num{5290.15} & $2{,}56\times10^{-6}$ & CEM \\
+Bélgica      & \num{4862.02} & \num{4858.82} & \num{4866.96} & $2{,}25\times10^{-4}$ & CEM \\
+Brasil       & \num{5861.29} & \num{5848.54} & --- & $1{,}23\times10^{-4}$ & CEM \\
+Gran Bretaña & \num{5263.05} & \num{5235.83} & \num{5234.78} & $2{,}83\times10^{-4}$ & \textbf{baseline} \\
+Países Bajos & \num{5722.58} & \num{5710.20} & \num{5747.46} & $7{,}99\times10^{-6}$ & CEM \\
+\bottomrule
+\end{tabular}
+
+\medskip\small
+Nota: ``ganador (de los 3)'' es el de menor aptitud entre GA, CEM y el mejor
+\emph{baseline} \emph{even-split} de ese circuito. ``Wilcoxon $p$ (GA vs CEM)''
+corresponde al test pareado entre ambos algoritmos. Brasil no tiene
+\emph{baselines} de referencia (---).
+\end{table}
+
+La Tabla~\ref{tab:budgetfair} repite el experimento en la configuración
+\emph{budget-fair}, donde el GA recibe un presupuesto nominal equivalente al del
+CEM (\num{18050} vs \num{18000} evaluaciones). El patrón se mantiene intacto: el
+CEM gana los siete circuitos con $p \le 5{,}2\times10^{-4}$, con ventajas
+relativas de \SI{0.014}{\percent} a \SI{0.52}{\percent}. Dado que al aumentar el
+presupuesto del GA no cambia el ganador, la superioridad del CEM no se atribuye
+a un mayor número de evaluaciones sino a la calidad de su búsqueda.
+
+\begin{table}[htbp]
+\renewcommand{\arraystretch}{1.2}
+\caption{Resultados \emph{budget-fair}: mediana de la aptitud reevaluada (s)}
+\label{tab:budgetfair}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Circuito & GA (s) & CEM (s) & mejor baseline (s) & Wilcoxon $p$ (GA vs CEM) & ganador (de los 3) \\
+\midrule
+España       & \num{5417.76} & \num{5416.98} & \num{5417.07} & $1{,}82\times10^{-5}$ & CEM \\
+Monza        & \num{4547.73} & \num{4546.88} & \num{4562.25} & $1{,}52\times10^{-4}$ & CEM \\
+Japón        & \num{5275.23} & \num{5271.70} & \num{5290.15} & $9{,}81\times10^{-6}$ & CEM \\
+Bélgica      & \num{4860.25} & \num{4858.82} & \num{4866.96} & $5{,}19\times10^{-4}$ & CEM \\
+Brasil       & \num{5860.27} & \num{5848.54} & --- & $8{,}86\times10^{-5}$ & CEM \\
+Gran Bretaña & \num{5263.19} & \num{5235.83} & \num{5234.78} & $5{,}97\times10^{-6}$ & \textbf{baseline} \\
+Países Bajos & \num{5722.18} & \num{5710.20} & \num{5747.46} & $3{,}90\times10^{-5}$ & CEM \\
+\bottomrule
+\end{tabular}
+
+\medskip\small
+Nota: ``ganador (de los 3)'' es el de menor aptitud entre GA, CEM y el mejor
+\emph{baseline} \emph{even-split} de ese circuito. ``Wilcoxon $p$ (GA vs CEM)''
+corresponde al test pareado entre ambos algoritmos. Brasil no tiene
+\emph{baselines} de referencia (---).
+\end{table}
+
+La Figura~\ref{fig:boxplots} muestra la diferencia \emph{pareada} de aptitud
+reevaluada entre GA y CEM (GA menos CEM) para las 30 semillas de cada circuito,
+en la configuración \emph{standard}. La mediana es positiva en los siete
+circuitos, el CEM supera al GA semilla a semilla, con magnitud dependiente del
+circuito: entre \SI{1}{s} y \SI{3}{s} en España, Monza y Bélgica y hasta
+\SI{27}{s} en Gran Bretaña (con colas hasta \SI{58}{s}; Brasil y Países Bajos
+en torno a \SI{13}{s}).
+
+En cuanto a la convergencia (Figura~\ref{fig:convergence}), el formato de la
+búsqueda difiere entre ambos algoritmos. Cabe aclarar que las curvas no usan la
+aptitud reevaluada que se reporta en las tablas: ``best'' es la mejor solución
+hallada \emph{durante} la búsqueda (estimada con el ruido de los escenarios de
+cada evaluación) y ``mean'' es el promedio de aptitud de toda la población
+muestreada en esa iteración. La Figura~\ref{fig:convergence} muestra la
+evolución de ambas curvas lado a lado (GA azul a la izquierda, CEM rojo a la
+derecha; eje $Y$ compartido de \SI{5400}{s} a \SI{5440}{s} y $X$ de 0 a 30). El
+\emph{best} del GA inicia en \SI{5411.3}{s}, cae a \SI{5404.85}{s} en la
+iteración 1 y permanece plano hasta la 29. El \emph{best} del CEM parte de
+\SI{5405.5}{s} y desciende en escalón hasta \SI{5394.5}{s}: una diferencia final
+de \SI{10.3}{s} a favor del CEM. El \emph{mean} también los separa: el GA
+arranca en \SI{5437.7}{s} y desciende hasta \SI{5406}{s} a \SI{5407}{s}, mientras el
+CEM parte de \SI{5424.7}{s} y se estabiliza en \SI{5414}{s} a \SI{5415}{s}.
+
+La brecha \emph{mean}--\emph{best} revela el mecanismo opuesto de cada
+algoritmo. En el GA, hacia las iteraciones finales (15--29) el promedio se
+acerca muchísimo al mejor individuo (brecha de solo \SI{2}{s} a \SI{4}{s}): la
+población converge fuertemente, pierde diversidad y queda atrapada en un óptimo
+local, por lo que deja de mejorar desde la iteración 1. El CEM, en cambio,
+mantiene un margen de $\sim$\SI{20}{s} entre \emph{mean} y \emph{best} a lo
+largo de toda la ejecución, lo que refleja una exploración más amplia del
+espacio de búsqueda y un muestreo con varianza saludable que le permite seguir
+mejorando su \emph{best}. Esa exploración sostenida explica, además, que la
+solución única que cada corrida entrega sea mejor: es la que se reevalúa con
+200 escenarios de bajo ruido y se reporta en las tablas.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/boxplots_ga_vs_cem.png}
+\caption{Diferencia de aptitud reevaluada entre GA y CEM por semilla (GA menos CEM, configuración \emph{standard}); valores positivos indican que el CEM corre más rápido.}
+\label{fig:boxplots}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/convergence_spain.png}
+\caption{Convergencia de GA (azul, izquierda) y CEM (rojo, derecha) en el circuito de España (semilla 42), con eje $Y$ compartido. ``best'' es la mejor solución hallada durante la búsqueda y ``mean'' el promedio de la población muestreada. El GA cae a \SI{5404.85}{s} en la iteración 1 y permanece plano (brecha \emph{mean}--\emph{best} $\sim$2 s, pérdida de diversidad); el CEM desciende en escalón hasta \SI{5394.5}{s} con margen $\sim$20 s y termina \SI{10.3}{s} por debajo del GA.}
+\label{fig:convergence}
+\end{figure}
+
+En el diseño experimental se introdujo la métrica \texttt{n\_simulations\_real}:
+dos algoritmos pueden declarar números de evaluaciones nominales comparables pero
+requerir una cantidad muy distinta de simulación, sobre todo si el \emph{cache}
+de evaluaciones repetidas evita que el GA recalcule candidatos idénticos. Cerrar
+ese flanco es indispensable para leer las tablas: la medición del presupuesto
+\emph{real} descarta que la ventaja del CEM se explique por un costo de
+simulación menor. El \emph{cache} reduce drásticamente las simulaciones
+efectivas del GA, y aun así pierde. En la configuración \emph{standard}, el CEM
+requiere unos $8{,}1\times10^{6}$ escenarios por circuito mientras el GA,
+gracias al \emph{cache}, requiere entre $0{,}86\times10^{5}$ (Monza) y
+$1{,}14\times10^{5}$ (Gran Bretaña) escenarios reales, entre 70 y 94 veces
+menos; de hecho, una sola corrida del CEM (270 mil escenarios) supera el costo
+de las 30 corridas del GA en todo ese circuito. En la configuración
+\emph{budget-fair} los presupuestos nominales se igualan (\num{18050} vs
+\num{18000} evaluaciones, unos $2{,}7\times10^{5}$ escenarios por corrida) pero
+el \emph{cache} vuelve a operar: el GA requiere entre $2{,}48\times10^{5}$
+(Monza) y $4{,}41\times10^{5}$ (Gran Bretaña) escenarios reales por circuito (18
+a 33 veces menos que el CEM), con unas $5{,}2\times10^{5}$ evaluaciones
+resueltas por \emph{cache hits}. El patrón se mantiene aun cuando el CEM
+requiere uno o dos órdenes de magnitud más de simulación que el GA.
+
+\section{Discusión}
+\label{sec:discusion}
+
+El CEM gana los siete circuitos en ambas configuraciones, con diferencias
+estadísticamente significativas y veredicto coincidente entre los dos tests.
+Esta superioridad consiste en una mejor calidad de la búsqueda, no en una
+asimetría de recursos ni en un costo de simulación menor, y su mecanismo puede
+leerse en los datos.
+
+Que no sea una cuestión de presupuesto lo confirma la configuración
+\emph{budget-fair}: al igualar el número de evaluaciones nominales (\num{18050}
+vs \num{18000}) el ganador no cambia, y en términos de presupuesto \emph{real}
+el CEM requiere entre 18 y 94 veces más simulación que el GA (descontado su
+\emph{cache}), 70 a 94 en \emph{standard} y 18 a 33 en \emph{budget-fair}, y aun
+así domina. La ventaja es de método.
+
+El mecanismo se observa en la convergencia (Figura~\ref{fig:convergence}). El GA
+evoluciona una población finita (60 individuos) donde la presión de selección
+(torneo de 3 y elitismo) sumada al \emph{crossover} de un punto erosiona la
+diversidad genética: al final la brecha \emph{mean}--\emph{best} es de solo
+unos \SI{2}{s} a \SI{4}{s}, la población colapsa sobre un óptimo local y la
+búsqueda se estanca desde la iteración 1. El CEM, en cambio, no evoluciona
+individuos sino una distribución explícita sobre las estrategias (probabilidades
+por compuesto y vuelta de \emph{pit} en cada \emph{stint}): en cada iteración
+muestrea 200 estrategias, conserva la élite (10\%) y desplaza la distribución
+hacia ella mezclándola con la previa (learning rate 0.7, renormalizada). Esa
+mezcla garantiza masa de probabilidad no nula sobre todo el espacio, por lo que
+el muestreo mantiene una varianza saludable: la brecha \emph{mean}--\emph{best}
+se sostiene en torno a \SI{20}{s} y el \emph{best} sigue mejorando. La brecha
+de dispersión es, así, la firma medible: explotación sin pérdida de exploración
+en el CEM, convergencia prematura en el GA.
+
+La robustez no es accidental ni depende de la semilla. En Monza el CEM
+devuelve la misma aptitud en las 30 semillas (rango intercuartílico nulo) y en
+Japón casi idéntica (IQR \SI{0.4}{s}): converge al mismo óptimo cualquiera sea
+la realización de clima y \emph{safety car}. El GA, en cambio, exhibe un rango
+entre semillas de hasta \SI{60}{s} en Gran Bretaña (IQR \SI{21}{s}): cada corrida
+queda atrapada en un óptimo local distinto, y su mejora en \emph{budget-fair}
+no corrige esa dispersión.
+
+En términos absolutos la ganancia del CEM frente al GA va de \SI{0.9}{s}
+(España) a \SI{27}{s} en Gran Bretaña, cifra del orden
+del costo de una detención que el modelo estima en las distintas
+pistas\footnote{El costo de detención (\texttt{pit\_loss\_seconds}) varía entre
+\SI{18.9}{s} en Bélgica y \SI{32.3}{s} en Gran Bretaña según el tiempo perdido
+de vuelta de entrada y salida de \emph{pits}.}.
+Vale la pena detenerse en la magnitud. Unos pocos segundos pueden quedar
+absorbidos por otras fuentes de variabilidad (vehículo, piloto, condiciones
+externas), pero superar los \SI{10}{s} ya implica un costo elevado: en una
+carrera apretada puede significar
+perder una victoria habiendo hecho todo lo demás bien, y una brecha mayor puede
+poner en peligro incluso un podio. La diferencia entre una búsqueda buena y una
+mediana se juega, entonces, en tiempos que definen resultados de carrera; la
+importancia de hacer una buena búsqueda trasciende la comparación puntual
+GA vs.\ CEM.
+
+Los límites de esa ventaja aparecen donde la referencia simple ya es casi
+óptima: en Gran Bretaña ni el GA ni el CEM (mediana) alcanzan al mejor
+\emph{baseline}, que queda \SI{1.05}{s} por delante del CEM. Leído como límite de
+esta parte, el caso no resta sino que acota la tesis: la búsqueda solo puede
+aprovechar las variantes que el modelo pone en juego, y el esquema simplificado
+deja poco margen en ese circuito. Es, precisamente, donde un modelo más complejo
+(estrategias bajo \emph{safety car}, degradación dependiente del tráfico,
+elección de compuestos con incertidumbre) podría encontrar una ventaja que aquí
+se descarta de antemano: el límite es del modelo, no del buscador.
+
+\section{Conclusión}
+\label{sec:conclusion}
+
+Este trabajo abordó la optimización de estrategias de \emph{pit stop} en F1
+como problema estocástico, con un \emph{pipeline} reproducible sobre datos
+públicos de FastF1, un simulador vuelta a vuelta y una comparación controlada
+entre GA y CEM en siete circuitos con 30 semillas cada uno.
+
+El resultado principal es que la calidad de la búsqueda explica la diferencia,
+no el presupuesto. En configuración \emph{standard} (GA \num{1800} evaluaciones, CEM
+\num{18000}) y en \emph{budget-fair} (GA \num{18050} para igualar al CEM), el
+CEM obtiene la mediana más baja en los siete circuitos, con diferencias
+significativas en todos los casos y ventaja relativa de \SI{0.02}{\percent} a
+\SI{0.52}{\percent}. El análisis de presupuesto real refuerza esta lectura: el
+CEM requiere entre 18 y 94 veces más simulación que el GA, 70 a 94 en
+\emph{standard} y 18 a 33 en \emph{budget-fair} descontado \emph{cache}, y aun
+así domina. La superioridad es de método.
+
+El mecanismo es consistente con la convergencia y la robustez. El GA, con
+población de 60 y selección por torneo, pierde diversidad y colapsa, con brecha
+\emph{mean}--\emph{best} de solo \SI{2}{s} a \SI{4}{s} y estancamiento temprano,
+mientras el CEM mantiene varianza saludable en torno a \SI{20}{s} al evolucionar
+distribuciones explícitas. En Monza el CEM converge al mismo óptimo en las 30
+semillas y en Japón a valores casi idénticos, el GA muestra dispersión de hasta
+\SI{60}{s} en Gran Bretaña.
+
+Entre las limitaciones, el modelo no incorpora variabilidad vuelta a vuelta en
+seco y simplifica la respuesta bajo \emph{safety car} y la degradación con
+tráfico. En Gran Bretaña, donde el \emph{baseline} equiespaciado ya es casi
+óptimo y queda \SI{1.05}{s} por delante del CEM, esa simplificación acota el
+margen de mejora. El límite es del modelado, no del buscador.
+
+Como trabajo futuro se propone incorporar variabilidad estocástica en seco,
+estrategias adaptativas bajo \emph{safety car}, degradación dependiente del
+tráfico y selección de compuestos con incertidumbre, para evaluar si la ventaja
+de método se amplía donde el modelado actual deja poco margen.
+
+\vspace{1em}
+\noindent\hrulefill
+\vspace{1em}
+
+El código y los datos utilizados en este trabajo están disponibles públicamente
+en \url{https://github.com/ElianaHarriet/CEIA-algoritmos-evolutivos}.
+
+% Referencias (estilo IEEE).
+\begin{thebibliography}{1}
+
+\bibitem{bonemi}
+A.~Bonomi, E.~Turri, y G.~Iacca, ``Evolutionary F1 race strategy,'' en
+\emph{Companion Proc. Genetic and Evolutionary Computation Conf. (GECCO '23
+Companion)}, Lisboa, Portugal, 2023, pp.~1925--1932.
+
+\bibitem{brennand}
+E.~de~L.~Brennand, E.~Silva, y G.~R.~Machado, ``Optimization of Formula 1
+racing strategies: an approach based on exploratory analysis and genetic
+algorithms,'' \emph{Journal of the Brazilian Computer Society}, vol.~32,
+no.~1, pp.~1270--1282, 2026.
+
+\bibitem{fastf1}
+T.~Korzen, \emph{FastF1: a Python package for F1 telemetry data}, 2024.
+[Online]. Disponible: \url{https://github.com/theOehrly/Fast-F1}
+
+\bibitem{ceasce}
+Z.~I.~Botev, D.~P.~Kroese, y T.~Taimre, ``The cross-entropy method for
+optimization,'' en \emph{Handbook of Statistics}, vol.~31, 2013, pp.~35--59.
+
+\bibitem{goldberg}
+D.~E.~Goldberg, \emph{Genetic Algorithms in Search, Optimization and Machine
+Learning}. Reading, MA, USA: Addison-Wesley, 1989.
+
+\end{thebibliography}
+
+\end{document}
