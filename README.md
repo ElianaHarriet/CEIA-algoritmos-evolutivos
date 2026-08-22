@@ -4,6 +4,14 @@
 
 Repositorio para el curso de Algoritmos Evolutivos de la Carrera de Especialización en Inteligencia Artificial (CEIA) - FIUBA.
 
+## Informe
+
+**Optimización de estrategias de *pit stop* en Fórmula 1 con algoritmos evolutivos: comparación entre GA y CEM**
+
+Informe final en [informe.pdf](informe.pdf) ([fuente LaTeX en `informe/main.tex`](informe/main.tex)).
+
+*Pipeline* reproducible sobre datos FastF1, simulador vuelta a vuelta y comparación GA vs CEM en 7 circuitos × 30 semillas (standard 1800 vs 18000 y budget-fair 18050 evaluaciones, reevaluación 200 escenarios, *common random numbers*).
+
 ## Submódulo
 
 ```
