@@ -27,3 +27,13 @@ __pycache__/
 outputs/*
 !outputs/experiment_standard.json
 !outputs/experiment_budgetfair.json
+
+# Limpieza
+*.zip
+*.aux
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.out
